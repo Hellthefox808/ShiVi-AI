@@ -13,3 +13,6 @@ coverage/
 *.pptx
 *.docx
 
+
+# CodeLens Graph local index
+.codelens/

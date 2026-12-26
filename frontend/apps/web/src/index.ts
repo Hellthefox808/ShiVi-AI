@@ -14,4 +14,5 @@ export class ShiViWebApp {
     return this.config;
   }
 }
+export * from './api-client.js';
 export default ShiViWebApp;

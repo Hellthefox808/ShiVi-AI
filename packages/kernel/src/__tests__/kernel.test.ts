@@ -1,4 +1,29 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+const kvStore = new Map<string, string>();
+
+vi.mock('@shivi/database', () => ({
+  RedisClientAdapter: {
+    isConnected: true,
+    connect: async () => true,
+    set: async (tenantId: string, key: string, value: string) => {
+      kvStore.set(`tenant:${tenantId}:${key}`, value);
+    },
+    get: async (tenantId: string, key: string) => {
+      return kvStore.get(`tenant:${tenantId}:${key}`) ?? null;
+    },
+    del: async (tenantId: string, key: string) => {
+      return kvStore.delete(`tenant:${tenantId}:${key}`) ? 1 : 0;
+    },
+    publish: async () => 0,
+    subscribe: async () => {},
+    unsubscribe: async () => {},
+    disconnect: async () => {},
+    resetStore: async () => {
+      kvStore.clear();
+    },
+  },
+}));
 import {
   TenancyManager,
   TenancyContext,
@@ -207,6 +232,7 @@ describe('ShiVi Kernel Primitives Suite', () => {
 
   describe('Agent Memory Primitives & Conflict Detection', () => {
     beforeEach(() => {
+      kvStore.clear();
       AgentMemoryEngine.resetStore();
     });
 
@@ -289,14 +315,15 @@ describe('ShiVi Kernel Primitives Suite', () => {
       });
 
       const cleared = await AgentMemoryEngine.clearWorkingMemory('tenant-alpha', 'agent-sales');
-      // expect(cleared).toBe(1); // Not implemented fully yet in Redis mock
+      expect(cleared).toBe(1);
       const q = await AgentMemoryEngine.queryMemory('tenant-alpha', 'agent-sales', 'WORKING');
-      // expect(q.length).toBe(0);
+      expect(q.length).toBe(0);
     });
   });
 
   describe('Durable Event-Driven Workflow Primitives', () => {
     beforeEach(() => {
+      kvStore.clear();
       WorkflowEngine.resetStore();
     });
 

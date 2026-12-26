@@ -18,6 +18,25 @@ export interface VectorDocumentChunk {
 
 export class VectorRetrievalEngine {
   /**
+   * Calculate cosine similarity between two equal-length numeric vectors
+   */
+  public static calculateCosineSimilarity(vecA: number[], vecB: number[]): number {
+    if (vecA.length === 0 || vecB.length === 0 || vecA.length !== vecB.length) {
+      return 0;
+    }
+    let dotProduct = 0;
+    let normA = 0;
+    let normB = 0;
+    for (let i = 0; i < vecA.length; i++) {
+      dotProduct += vecA[i] * vecB[i];
+      normA += vecA[i] * vecA[i];
+      normB += vecB[i] * vecB[i];
+    }
+    if (normA === 0 || normB === 0) return 0;
+    return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
+  }
+
+  /**
    * Index document chunk into vector index
    */
   public static async indexDocument(chunk: VectorDocumentChunk): Promise<void> {
@@ -34,7 +53,7 @@ export class VectorRetrievalEngine {
   }
 
   /**
-   * Search vector index with tenant boundary, ACL role filtering, and cosine similarity ranking
+   * Search vector index with tenant boundary, classification ACL, role filtering, and similarity ranking
    */
   public static async queryVectorIndex(
     tenancyContext: TenancyContext,
@@ -43,8 +62,7 @@ export class VectorRetrievalEngine {
     topK: number = 5
   ): Promise<VectorDocumentChunk[]> {
     const { PostgresPoolAdapter } = await import('@shivi/database');
-    
-    // We fetch from pgvector
+
     const rawResults = await PostgresPoolAdapter.searchVectors(
       tenancyContext.tenantId,
       queryVector,
@@ -52,30 +70,39 @@ export class VectorRetrievalEngine {
       topK
     );
 
-    // Apply ACL filtering on the results (if needed, although SQL handles some)
-    const filtered = rawResults.filter(res => {
-      // 1. Data classification check (if added to SQL later, skipped here for demo)
+    const filtered = rawResults.filter((res) => {
+      if (res.tenantId !== tenancyContext.tenantId) {
+        return false;
+      }
+
+      const classification = (res.classification || 'INTERNAL') as DataClassification;
+      if (!TenancyManager.validateClassificationAccess(tenancyContext, classification)) {
+        return false;
+      }
+
+      if (res.allowedRoles.length > 0 && !userRoles.some((role) => res.allowedRoles.includes(role))) {
+        return false;
+      }
+
       return true;
     });
 
-    return filtered.map(res => {
-      return {
-        documentId: res.documentId,
-        chunkId: res.embeddingId,
-        tenantId: res.tenantId,
-        classification: 'INTERNAL', // Default for now
-        allowedRoles: [],
-        content: res.content,
-        vectorEmbedding: [],
-        similarityScore: res.similarityScore
-      };
-    });
+    return filtered.map((res) => ({
+      documentId: res.documentId,
+      chunkId: res.embeddingId,
+      tenantId: res.tenantId,
+      classification: (res.classification || 'INTERNAL') as DataClassification,
+      allowedRoles: res.allowedRoles,
+      content: res.content,
+      vectorEmbedding: [],
+      similarityScore: res.similarityScore,
+    }));
   }
 
   /**
-   * Reset vector index (for test isolation)
+   * Reset vector index (for test isolation; requires Postgres truncation in DB-backed mode)
    */
   public static resetIndex(): void {
-    // Requires DB flush
+    // Requires PostgresPoolAdapter.resetVectorStorage() when running against a live DB.
   }
 }

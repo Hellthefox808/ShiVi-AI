@@ -7,11 +7,15 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "migrate": "node dist/migration-runner.js",
+    "verify:rls": "node scripts/verify-rls.mjs"
   },
   "dependencies": {
     "@shivi/contracts": "workspace:*",
-    "@shivi/kernel": "workspace:*"
+    "@shivi/kernel": "workspace:*",
+    "ioredis": "^6.0.0",
+    "pg": "^8.23.0"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",

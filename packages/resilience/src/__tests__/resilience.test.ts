@@ -36,12 +36,13 @@ describe('ShiVi Resilience, Recovery & Readiness Framework Suite', () => {
   TenancyManager.registerTenant(tenantB);
 
   it('should detect reasoning loop and auto-quarantine agent', () => {
+    const ev = { evidenceId: 'ev-res-loop-01', actorId: 'test-reviewer', agentVersion: 'v1' };
     AgentLifecycleManager.registerAgent('ag-loop-01', 'v1', 'tenant-res-a', 'Loop Bot', 'Desc', [], 'T1');
     AgentLifecycleManager.transitionState('tenant-res-a', 'ag-loop-01', 'v1', 'EVALUATING');
-    AgentLifecycleManager.transitionState('tenant-res-a', 'ag-loop-01', 'v1', 'SECURITY_REVIEW');
-    AgentLifecycleManager.transitionState('tenant-res-a', 'ag-loop-01', 'v1', 'STAGING');
-    AgentLifecycleManager.transitionState('tenant-res-a', 'ag-loop-01', 'v1', 'CANARY');
-    AgentLifecycleManager.transitionState('tenant-res-a', 'ag-loop-01', 'v1', 'ACTIVE');
+    AgentLifecycleManager.transitionState('tenant-res-a', 'ag-loop-01', 'v1', 'SECURITY_REVIEW', ev);
+    AgentLifecycleManager.transitionState('tenant-res-a', 'ag-loop-01', 'v1', 'STAGING', ev);
+    AgentLifecycleManager.transitionState('tenant-res-a', 'ag-loop-01', 'v1', 'CANARY', ev);
+    AgentLifecycleManager.transitionState('tenant-res-a', 'ag-loop-01', 'v1', 'ACTIVE', ev);
 
     const trajectory = [
       { stepIndex: 1, thoughtHash: 'hash-abc', thoughtText: 'Repeating thought' },

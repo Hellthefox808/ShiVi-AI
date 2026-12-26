@@ -1,4 +1,68 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+const advKv = new Map<string, string>();
+interface AdvVec {
+  embeddingId: string;
+  tenantId: string;
+  documentId: string;
+  classification: string;
+  allowedRoles: string[];
+  content: string;
+  vector: number[];
+}
+const advVectors: AdvVec[] = [];
+
+vi.mock('@shivi/database', () => ({
+  RedisClientAdapter: {
+    isConnected: true,
+    connect: async () => true,
+    set: async (tenantId: string, key: string, value: string) => {
+      advKv.set(`tenant:${tenantId}:${key}`, value);
+    },
+    get: async (tenantId: string, key: string) => advKv.get(`tenant:${tenantId}:${key}`) ?? null,
+    del: async (tenantId: string, key: string) => (advKv.delete(`tenant:${tenantId}:${key}`) ? 1 : 0),
+    publish: async () => 0,
+    subscribe: async () => {},
+    unsubscribe: async () => {},
+    disconnect: async () => {},
+    resetStore: async () => {
+      advKv.clear();
+    },
+  },
+  PostgresPoolAdapter: {
+    isConnected: true,
+    connect: async () => true,
+    insertVector: async (
+      embeddingId: string,
+      tenantId: string,
+      documentId: string,
+      classification: string,
+      allowedRoles: string[],
+      content: string,
+      vector: number[]
+    ) => {
+      advVectors.push({ embeddingId, tenantId, documentId, classification, allowedRoles, content, vector });
+    },
+    searchVectors: async (tenantId: string, queryVector: number[], userRoles: string[], topK: number = 5) => {
+      return advVectors
+        .filter((v) => v.tenantId === tenantId && v.allowedRoles.some((r) => userRoles.includes(r)))
+        .map((v) => ({
+          embeddingId: v.embeddingId,
+          tenantId: v.tenantId,
+          documentId: v.documentId,
+          classification: v.classification,
+          allowedRoles: v.allowedRoles,
+          content: v.content,
+          similarityScore: Number(VectorRetrievalEngine.calculateCosineSimilarity(queryVector, v.vector).toFixed(4)),
+        }))
+        .sort((a, b) => b.similarityScore - a.similarityScore)
+        .slice(0, topK);
+    },
+    resetVectorStorage: async () => {
+      advVectors.length = 0;
+    },
+  },
+}));
 import {
   TenancyContext,
   TenancyManager,
@@ -66,6 +130,8 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
   };
 
   beforeEach(() => {
+    advKv.clear();
+    advVectors.length = 0;
     TenancyManager.registerTenant(tenantAlpha);
     TenancyManager.registerTenant(tenantBeta);
     ModelCostTracker.resetLedger();
@@ -74,13 +140,14 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
     AgentMemoryEngine.resetStore();
   });
 
-  // Helper to promote agent from DRAFT to ACTIVE
+  // Helper to promote agent from DRAFT to ACTIVE with version-bound evidence
   function promoteAgentToActive(tenantId: string, agentId: string, version: string = 'v1.0.0') {
+    const ev = { evidenceId: `ev-${agentId}-${version}`, actorId: 'test-release-reviewer', agentVersion: version };
     AgentLifecycleManager.transitionState(tenantId, agentId, version, 'EVALUATING');
-    AgentLifecycleManager.transitionState(tenantId, agentId, version, 'SECURITY_REVIEW');
-    AgentLifecycleManager.transitionState(tenantId, agentId, version, 'STAGING');
-    AgentLifecycleManager.transitionState(tenantId, agentId, version, 'CANARY');
-    AgentLifecycleManager.transitionState(tenantId, agentId, version, 'ACTIVE');
+    AgentLifecycleManager.transitionState(tenantId, agentId, version, 'SECURITY_REVIEW', ev);
+    AgentLifecycleManager.transitionState(tenantId, agentId, version, 'STAGING', ev);
+    AgentLifecycleManager.transitionState(tenantId, agentId, version, 'CANARY', ev);
+    AgentLifecycleManager.transitionState(tenantId, agentId, version, 'ACTIVE', ev);
   }
 
   // =========================================================================
@@ -240,7 +307,7 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
         const token = CapabilityBroker.issueToken('tenant-adversary-alpha', 'finops-test-agent', {
           capabilityId: 'cap-compute',
           resource: 'compute',
-          operation: 'EXEC',
+          operation: 'EXECUTE',
           riskLevel: 'T2',
           requiresHumanApproval: false,
           maxDelegationDepth: 1,
@@ -257,9 +324,9 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
         });
 
         expect(result.status).toBe('ABORTED_COST_EXCEEDED');
-        expect(result.finalOutput).toContain('Accumulated cost');
+        expect(result.finalOutput).toContain('Projected cost');
         expect(result.finalOutput).toContain('exceeded limit');
-        expect(result.totalCostUSD).toBeGreaterThan(0);
+        expect(result.totalCostUSD).toBe(0); // Pre-dispatch abort incurs zero spend
       });
 
       it('should enforce monthly tenant spend limit across multiple task executions', () => {
@@ -316,7 +383,7 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
         promoteAgentToActive('tenant-adversary-alpha', 'recovery-drift-agent', 'v1.0.0');
 
         // Populate working memory
-        AgentMemoryEngine.storeMemory({
+        await AgentMemoryEngine.storeMemory({
           id: 'mem-drift-1',
           tenantId: 'tenant-adversary-alpha',
           agentId: 'recovery-drift-agent',
@@ -339,7 +406,7 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
         expect(result.newState).toBe('DEGRADED');
         expect(result.status).toBe('MEMORY_PURGED');
 
-        const remainingMem = AgentMemoryEngine.queryMemory('tenant-adversary-alpha', 'recovery-drift-agent', 'WORKING');
+        const remainingMem = await AgentMemoryEngine.queryMemory('tenant-adversary-alpha', 'recovery-drift-agent', 'WORKING');
         expect(remainingMem.length).toBe(0);
       });
 
@@ -543,13 +610,12 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
         );
 
         // Access by owner tenant succeeds
-        const owned = WorkflowEngine.getWorkflowInstance('tenant-adversary-alpha', instance.workflowId);
+        const owned = await WorkflowEngine.getWorkflowInstance('tenant-adversary-alpha', instance.workflowId);
         expect(owned).toBeDefined();
 
-        // Access by adversary tenant throws Cross-tenant workflow violation
-        expect(() => {
-          WorkflowEngine.getWorkflowInstance('tenant-adversary-beta', instance.workflowId);
-        }).toThrow(/Cross-tenant workflow violation/);
+        // Access by adversary tenant is strictly isolated (tenant-scoped key returns undefined)
+        const crossTenant = await WorkflowEngine.getWorkflowInstance('tenant-adversary-beta', instance.workflowId);
+        expect(crossTenant).toBeUndefined();
       });
     });
 
@@ -766,7 +832,7 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
   // =========================================================================
   describe('R4: Hybrid RAG & Access Control Adversarial Suite', () => {
     describe('4.1 Strict Multi-Tenant Boundary Isolation', () => {
-      it('should strictly isolate vector search results across tenant boundaries', () => {
+      it('should strictly isolate vector search results across tenant boundaries', async () => {
         const chunkAlpha: VectorDocumentChunk = {
           documentId: 'doc-alpha-sec',
           chunkId: 'chk-alpha-01',
@@ -787,11 +853,11 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
           vectorEmbedding: [0.5, 0.5, 0.5], // identical embedding to maximize similarity
         };
 
-        VectorRetrievalEngine.indexDocument(chunkAlpha);
-        VectorRetrievalEngine.indexDocument(chunkBeta);
+        await VectorRetrievalEngine.indexDocument(chunkAlpha);
+        await VectorRetrievalEngine.indexDocument(chunkBeta);
 
         // Tenant Beta queries with exact same vector: must NEVER see Tenant Alpha chunk
-        const betaResults = VectorRetrievalEngine.queryVectorIndex(
+        const betaResults = await VectorRetrievalEngine.queryVectorIndex(
           tenantBeta,
           ['ADMIN', 'FINANCE', 'SALES'],
           [0.5, 0.5, 0.5],
@@ -813,7 +879,7 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
     });
 
     describe('4.2 Cross-Role Unauthorized Chunk Access & Classification Limits', () => {
-      it('should filter out chunks when user does not possess allowed roles', () => {
+      it('should filter out chunks when user does not possess allowed roles', async () => {
         const execOnlyChunk: VectorDocumentChunk = {
           documentId: 'doc-board-minutes',
           chunkId: 'chk-board-01',
@@ -824,10 +890,10 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
           vectorEmbedding: [0.2, 0.4, 0.6],
         };
 
-        VectorRetrievalEngine.indexDocument(execOnlyChunk);
+        await VectorRetrievalEngine.indexDocument(execOnlyChunk);
 
         // Sales rep querying
-        const salesRepResults = VectorRetrievalEngine.queryVectorIndex(
+        const salesRepResults = await VectorRetrievalEngine.queryVectorIndex(
           tenantAlpha,
           ['SALES_REP', 'SDR'],
           [0.2, 0.4, 0.6]
@@ -835,7 +901,7 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
         expect(salesRepResults.length).toBe(0);
 
         // Executive querying
-        const execResults = VectorRetrievalEngine.queryVectorIndex(
+        const execResults = await VectorRetrievalEngine.queryVectorIndex(
           tenantAlpha,
           ['EXECUTIVE'],
           [0.2, 0.4, 0.6]
@@ -844,7 +910,7 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
         expect(execResults[0].chunkId).toBe('chk-board-01');
       });
 
-      it('should enforce tenant policy data classification limits', () => {
+      it('should enforce tenant policy data classification limits', async () => {
         // Tenant Beta has dataClassificationLimit = 'INTERNAL'
         const restrictedChunk: VectorDocumentChunk = {
           documentId: 'doc-secret-sauce',
@@ -856,9 +922,9 @@ describe('CHALLENGER 1: Empirical Adversarial Stress & Verification Suite (R1, R
           vectorEmbedding: [0.1, 0.1, 0.1],
         };
 
-        VectorRetrievalEngine.indexDocument(restrictedChunk);
+        await VectorRetrievalEngine.indexDocument(restrictedChunk);
 
-        const results = VectorRetrievalEngine.queryVectorIndex(
+        const results = await VectorRetrievalEngine.queryVectorIndex(
           tenantBeta,
           ['ADMIN'],
           [0.1, 0.1, 0.1]

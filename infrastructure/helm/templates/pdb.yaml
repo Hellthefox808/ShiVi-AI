@@ -1,0 +1,9 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-kernel-api-pdb
+spec:
+  maxUnavailable: {{ default 1 (dig "pdb" "maxUnavailable" nil .Values) }}
+  selector:
+    matchLabels:
+      app: kernel-api

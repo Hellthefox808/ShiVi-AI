@@ -5,7 +5,7 @@
  * Human Oversight → Compliance → Audit.
  */
 import { describe, it, expect } from 'vitest';
-import { AgentLifecycleManager } from '@shivi/agent-runtime';
+import { AgentLifecycleManager } from '../index.js';
 import { AIInventoryRegistry, KillSwitchController } from '@shivi/ai-sdk';
 import { EvidenceLedger } from '@shivi/security';
 import { CapabilityBroker, CapabilityViolationError } from '@shivi/kernel';
@@ -59,13 +59,14 @@ describe('E2E Governance Flows', () => {
 
       expect(manifest.state).toBe('DRAFT');
 
-      // Step 3: Progress through lifecycle
+      // Step 3: Progress through lifecycle with version-bound evidence
+      const ev = { evidenceId: 'ev-e2e-deal-risk', actorId: 'reviewer-e2e', agentVersion: '3.0.0' };
       AgentLifecycleManager.transitionState(tenantId, 'agent_e2e_deal_risk', '3.0.0', 'EVALUATING');
-      AgentLifecycleManager.transitionState(tenantId, 'agent_e2e_deal_risk', '3.0.0', 'SECURITY_REVIEW');
-      AgentLifecycleManager.transitionState(tenantId, 'agent_e2e_deal_risk', '3.0.0', 'STAGING');
-      AgentLifecycleManager.transitionState(tenantId, 'agent_e2e_deal_risk', '3.0.0', 'CANARY');
+      AgentLifecycleManager.transitionState(tenantId, 'agent_e2e_deal_risk', '3.0.0', 'SECURITY_REVIEW', ev);
+      AgentLifecycleManager.transitionState(tenantId, 'agent_e2e_deal_risk', '3.0.0', 'STAGING', ev);
+      AgentLifecycleManager.transitionState(tenantId, 'agent_e2e_deal_risk', '3.0.0', 'CANARY', ev);
       const activeAgent = AgentLifecycleManager.transitionState(
-        tenantId, 'agent_e2e_deal_risk', '3.0.0', 'ACTIVE'
+        tenantId, 'agent_e2e_deal_risk', '3.0.0', 'ACTIVE', ev
       );
 
       expect(activeAgent.state).toBe('ACTIVE');

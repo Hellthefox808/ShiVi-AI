@@ -46,7 +46,7 @@ export class EnterpriseSearchDomainEngine {
 
     Logger.info(`[System 12: Enterprise Search] Query '${query.queryText}' for tenant '${query.tenantId}'`);
 
-    const chunks = VectorRetrievalEngine.queryVectorIndex(
+    const chunks = await VectorRetrievalEngine.queryVectorIndex(
       tenancyCtx,
       query.userRoles,
       query.queryVector,

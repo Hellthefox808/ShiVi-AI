@@ -67,6 +67,6 @@ security:
 dr:
   enabled: false
   region: us-east1
-  failoverMode: automatic
-  rpo: "1m"
-  rto: "5m"
+  failoverMode: manual-verified
+  rpo: "5m"
+  rto: "30m"

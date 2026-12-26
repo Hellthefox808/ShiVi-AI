@@ -119,11 +119,25 @@ export class CapabilityBroker {
   public static validateCapabilityExecution(
     tokenId: string,
     requiredOperation: string,
-    requiresApprovalGranted: boolean = false
+    requiresApprovalGranted: boolean = false,
+    expectedTenantId?: string,
+    expectedResource?: string
   ): boolean {
     const token = this.activeTokens.get(tokenId);
     if (!token) {
       throw new CapabilityViolationError(`Token '${tokenId}' not found.`);
+    }
+
+    if (expectedTenantId !== undefined && token.tenantId !== expectedTenantId) {
+      throw new CapabilityViolationError(
+        `Token tenant '${token.tenantId}' does not match required tenant '${expectedTenantId}'.`
+      );
+    }
+
+    if (expectedResource !== undefined && token.capability.resource !== expectedResource) {
+      throw new CapabilityViolationError(
+        `Token resource '${token.capability.resource}' does not match required resource '${expectedResource}'.`
+      );
     }
 
     const now = Math.floor(Date.now() / 1000);

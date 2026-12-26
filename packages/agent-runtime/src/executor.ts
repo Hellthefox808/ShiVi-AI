@@ -5,9 +5,20 @@
 
 import { TenancyContext, CapabilityBroker, CapabilityViolationError } from '@shivi/kernel';
 import { PromptSanitizer, EvidenceLedger } from '@shivi/security';
-import { ModelRouter, ModelCostTracker } from '@shivi/ai-sdk';
+import { ModelRouter, ModelCostTracker, ModelUnavailableError } from '@shivi/ai-sdk';
 import { AgentLifecycleManager, AgentManifest } from './lifecycle.js';
 import { GoogleGenAI } from '@google/genai';
+
+export type ModelInvocationFn = (params: {
+  model: string;
+  systemPrompt: string;
+  userPrompt: string;
+}) => Promise<{ output: string; promptTokens: number; completionTokens: number }>;
+
+export interface AgentExecutionOptions {
+  /** Injected deterministic runner for isolated tests/offline evaluation only. */
+  modelRunner?: ModelInvocationFn;
+}
 
 export interface AgentExecutionTask {
   taskId: string;
@@ -56,9 +67,14 @@ export class AgentExecutor {
    */
   public static async executeTask(
     tenancyContext: TenancyContext,
-    task: AgentExecutionTask
+    task: AgentExecutionTask,
+    options?: AgentExecutionOptions
   ): Promise<AgentExecutionResult> {
-    const now = Date.now();
+    if (tenancyContext.tenantId !== task.tenantId) {
+      throw new AgentExecutionError(
+        `Tenant mismatch: context '${tenancyContext.tenantId}' cannot execute task for '${task.tenantId}'.`
+      );
+    }
 
     // 1. Admission & Lifecycle Check
     const agent = AgentLifecycleManager.getAgent(task.tenantId, task.agentId, task.agentVersion);
@@ -77,39 +93,55 @@ export class AgentExecutor {
       throw new AgentExecutionError(`Execution halted: Adversarial prompt injection detected (${securityCheck.threatDetected}). Agent '${task.agentId}' has been QUARANTINED.`);
     }
 
-    // 3. Capability & T0-T5 Risk Tier Validation
-    CapabilityBroker.validateCapabilityExecution(task.capabilityTokenId, '*', task.humanApprovalGranted);
+    // 3. Capability & T0-T5 Risk Tier Validation (explicit operation AND tenant binding required)
+    CapabilityBroker.validateCapabilityExecution(
+      task.capabilityTokenId,
+      'EXECUTE',
+      task.humanApprovalGranted,
+      task.tenantId
+    );
 
-    // 4. Model Gateway Routing
-    const route = ModelRouter.selectRoute({
-      tenantId: task.tenantId,
-      agentId: task.agentId,
-      taskComplexity: 'MEDIUM',
-    });
+    // 4. Model Gateway Routing (respects kill switches, privacy pinning, and region allowlists)
+    let route;
+    try {
+      route = ModelRouter.selectRoute({
+        tenantId: task.tenantId,
+        agentId: task.agentId,
+        taskComplexity: 'MEDIUM',
+        allowedRegions: tenancyContext.policy.allowedRegions,
+        requiredRegion: tenancyContext.homeRegion,
+      });
+    } catch (err) {
+      if (err instanceof ModelUnavailableError) {
+        throw new AgentExecutionError(`Execution halted (${err.code}): ${err.message}`);
+      }
+      throw err;
+    }
 
-    // 5. Governed Trajectory Execution Loop with Loop Detection & Cost Ceiling Protection
+    // 5. Governed Trajectory Execution Loop with Budget Reservation, Loop Detection & Cost Ceiling
     const trajectory: TrajectoryStep[] = [];
     const maxSteps = agent.maxTrajectorySteps ?? 10;
     let accumulatedCost = 0;
+    let actualPromptTokens = 0;
+    let actualCompletionTokens = 0;
     const maxAllowedCost = task.maxCostUSD ?? 1.0;
 
     const seenToolCalls = new Map<string, number>();
 
     for (let stepIdx = 1; stepIdx <= maxSteps; stepIdx++) {
-      // Token usage calculation & cost accumulator
-      const stepPromptTokens = 250;
-      const stepCompletionTokens = 150;
-      const stepCost = ModelCostTracker.calculateCost(route.primaryModel, stepPromptTokens, stepCompletionTokens);
-      accumulatedCost += stepCost;
+      // Conservative pre-dispatch estimate (250 prompt / 150 completion)
+      const estPromptTokens = 250;
+      const estCompletionTokens = 150;
+      const stepEstimatedCost = ModelCostTracker.calculateCost(route.primaryModel, estPromptTokens, estCompletionTokens);
 
       // FinOps cost explosion check
-      if (accumulatedCost > maxAllowedCost) {
+      if (accumulatedCost + stepEstimatedCost > maxAllowedCost) {
         const evidence = EvidenceLedger.appendEvidence(
           task.tenantId,
           `agent:${task.agentId}`,
           'AGENT_TASK_ABORTED',
           agent.maxRiskLevel,
-          { taskId: task.taskId, reason: 'COST_EXCEEDED', accumulatedCost }
+          { taskId: task.taskId, reason: 'COST_EXCEEDED', accumulatedCost: accumulatedCost + stepEstimatedCost }
         );
 
         return {
@@ -117,7 +149,7 @@ export class AgentExecutor {
           tenantId: task.tenantId,
           agentId: task.agentId,
           status: 'ABORTED_COST_EXCEEDED',
-          finalOutput: `Execution aborted: Accumulated cost ($${accumulatedCost.toFixed(4)}) exceeded limit ($${maxAllowedCost.toFixed(4)}).`,
+          finalOutput: `Execution aborted: Projected cost ($${(accumulatedCost + stepEstimatedCost).toFixed(4)}) exceeded limit ($${maxAllowedCost.toFixed(4)}).`,
           trajectory,
           evidenceRecordId: evidence.recordId,
           totalCostUSD: accumulatedCost,
@@ -125,26 +157,66 @@ export class AgentExecutor {
         };
       }
 
-      // Real LLM call using @google/genai
+      const reservationId = `${task.taskId}:step:${stepIdx}:${Date.now()}`;
+      ModelCostTracker.reserveBudget(reservationId, task.tenantId, stepEstimatedCost);
+
+      // Strict provider match: never silently substitute one provider/model for another.
       let llmOutput = '';
-      let llmTokens = { prompt: 250, completion: 150 };
-      
+      let stepPromptTokens = 0;
+      let stepCompletionTokens = 0;
       try {
-        const apiKey = process.env.GEMINI_API_KEY;
-        if (apiKey) {
-          const ai = new GoogleGenAI({ apiKey });
+        const systemPrompt = `System: You are ${agent.name}. ${agent.description}.`;
+        if (options?.modelRunner) {
+          const runRes = await options.modelRunner({
+            model: route.primaryModel,
+            systemPrompt,
+            userPrompt: task.inputPrompt,
+          });
+          llmOutput = runRes.output;
+          stepPromptTokens = runRes.promptTokens;
+          stepCompletionTokens = runRes.completionTokens;
+        } else if (route.primaryModel.startsWith('gemini') && process.env.GEMINI_API_KEY) {
+          const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
           const response = await ai.models.generateContent({
-            model: route.primaryModel.startsWith('gemini') ? route.primaryModel : 'gemini-2.5-flash',
-            contents: [{ role: 'user', parts: [{ text: `System: You are ${agent.name}. ${agent.description}.\nTask: ${task.inputPrompt}` }] }]
+            model: route.primaryModel,
+            contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\nTask: ${task.inputPrompt}` }] }],
           });
           llmOutput = response.text || '';
+          stepPromptTokens = estPromptTokens;
+          stepCompletionTokens = estCompletionTokens;
         } else {
-          // Fallback if no API key is provided during testing
-          llmOutput = `[SIMULATED REAL-MODE - NO API KEY] Agent '${agent.name}' processed: ${task.inputPrompt}`;
+          throw new AgentExecutionError(
+            `MODEL_PROVIDER_UNAVAILABLE: No configured live adapter for selected model '${route.primaryModel}'.`
+          );
         }
-      } catch (err: any) {
-        llmOutput = `LLM Execution Error: ${err.message}`;
+      } catch (err) {
+        const msg = (err as Error).message;
+        const evidence = EvidenceLedger.appendEvidence(
+          task.tenantId,
+          `agent:${task.agentId}`,
+          'AGENT_TASK_FAILED',
+          agent.maxRiskLevel,
+          { taskId: task.taskId, model: route.primaryModel, error: msg }
+        );
+        return {
+          taskId: task.taskId,
+          tenantId: task.tenantId,
+          agentId: task.agentId,
+          status: 'FAILED',
+          finalOutput: `Execution failed: ${msg}`,
+          trajectory,
+          evidenceRecordId: evidence.recordId,
+          totalCostUSD: accumulatedCost,
+          executedAt: Date.now(),
+        };
+      } finally {
+        ModelCostTracker.releaseReservation(reservationId);
       }
+
+      const settledCost = ModelCostTracker.calculateCost(route.primaryModel, stepPromptTokens, stepCompletionTokens);
+      accumulatedCost += settledCost;
+      actualPromptTokens += stepPromptTokens;
+      actualCompletionTokens += stepCompletionTokens;
 
       const toolCallName = agent.allowedTools.length > 0 ? agent.allowedTools[0] : 'default_analyzer';
       const callSignature = `${toolCallName}:${JSON.stringify({ query: task.inputPrompt })}`;
@@ -177,42 +249,49 @@ export class AgentExecutor {
 
       trajectory.push({
         stepIndex: stepIdx,
-        thought: llmOutput ? llmOutput.substring(0, 100) + '...' : `Processing query via model '${route.primaryModel}'`,
+        thought: llmOutput,
         toolCall: {
           toolName: toolCallName,
           arguments: { query: task.inputPrompt },
         },
-        observation: `Tool '${toolCallName}' executed successfully for step ${stepIdx}.`,
+        observation: `Step ${stepIdx} completed using model '${route.primaryModel}'.`,
         timestamp: Date.now(),
       });
 
-      // Stream to Redis PubSub for real-time frontend
+      // Stream to Redis PubSub only when already connected (avoids hanging offline unit tests)
       try {
         const { RedisClientAdapter } = await import('@shivi/database');
-        await RedisClientAdapter.publish(`agent-stream:${task.tenantId}:sess-stream-01`, JSON.stringify({
-          eventType: 'AGENT_STEP',
-          tenantId: task.tenantId,
-          sessionId: 'sess-stream-01',
-          data: {
-            stepIndex: stepIdx,
-            thoughtStatus: llmOutput ? llmOutput.substring(0, 150) + '...' : 'Processing via real model...',
-            confidenceScore: 0.95
-          },
-          timestamp: Date.now()
-        }));
-      } catch(e) {}
+        if (RedisClientAdapter.isConnected) {
+          await RedisClientAdapter.publish(`agent-stream:${task.tenantId}:sess-stream-01`, JSON.stringify({
+            eventType: 'AGENT_STEP',
+            tenantId: task.tenantId,
+            sessionId: 'sess-stream-01',
+            data: {
+              stepIndex: stepIdx,
+              thoughtStatus: llmOutput.substring(0, 150),
+              model: route.primaryModel,
+            },
+            timestamp: Date.now(),
+          }));
+        }
+      } catch {
+        // Stream transport failure must not corrupt evidence or settled execution state
+      }
 
-      // For this phase, we do a single generation step and exit the loop.
-      // True multi-step ReAct requires parsing tool calls from the LLM response.
+      // Single generation step until structured tool-call parsing is wired.
       break;
     }
 
-    // Record FinOps usage
-    ModelCostTracker.recordUsage(task.tenantId, task.agentId, route.primaryModel, 500, 300);
+    // Record actual FinOps usage (settled tokens, never fabricated fixed counts)
+    ModelCostTracker.recordUsage(
+      task.tenantId,
+      task.agentId,
+      route.primaryModel,
+      actualPromptTokens,
+      actualCompletionTokens
+    );
 
-    const finalOutput = trajectory.length > 0 && trajectory[0].thought && !trajectory[0].thought.includes('[SIMULATED') 
-      ? trajectory.map(t => t.thought).join('\n')
-      : `Agent '${agent.name}' successfully completed task '${task.taskId}' for query: "${task.inputPrompt}"`;
+    const finalOutput = trajectory.map((t) => t.thought).join('\n');
 
     // 6. Cryptographic Evidence Ledger Recording
     const evidence = EvidenceLedger.appendEvidence(

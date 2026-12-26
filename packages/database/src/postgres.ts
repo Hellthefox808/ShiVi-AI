@@ -14,6 +14,8 @@ export interface VectorSearchResult {
   embeddingId: string;
   tenantId: string;
   documentId: string;
+  classification: string;
+  allowedRoles: string[];
   content: string;
   similarityScore: number;
 }
@@ -102,6 +104,8 @@ export class PostgresPoolAdapter {
          embedding_id, 
          tenant_id, 
          document_id, 
+         classification,
+         allowed_roles,
          content, 
          1 - (embedding <=> $1) as similarity_score
        FROM vector_embeddings
@@ -116,8 +120,10 @@ export class PostgresPoolAdapter {
       embeddingId: row.embedding_id,
       tenantId: row.tenant_id,
       documentId: row.document_id,
+      classification: row.classification ?? 'INTERNAL',
+      allowedRoles: Array.isArray(row.allowed_roles) ? row.allowed_roles : [],
       content: row.content,
-      similarityScore: Number(row.similarity_score.toFixed(4)),
+      similarityScore: Number(Number(row.similarity_score).toFixed(4)),
     }));
   }
 

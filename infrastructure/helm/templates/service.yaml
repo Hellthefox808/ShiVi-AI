@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-kernel-api
+  labels:
+    app: kernel-api
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.targetPort }}
+      protocol: TCP
+      name: http
+    - port: {{ .Values.observability.prometheus.port }}
+      targetPort: {{ .Values.observability.prometheus.port }}
+      protocol: TCP
+      name: metrics
+  selector:
+    app: kernel-api

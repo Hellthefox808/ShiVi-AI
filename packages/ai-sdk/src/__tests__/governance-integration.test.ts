@@ -7,7 +7,7 @@ import {
   AIInventoryRegistry,
   ModelCardRegistry,
   KillSwitchController,
-} from '@shivi/ai-sdk';
+} from '../index.js';
 
 describe('AI Governance Fabric', () => {
   const tenantId = 'tenant_gov_test';
