@@ -284,6 +284,32 @@ describe('ShiVi Kernel REST API Server Integration Suite', () => {
       });
       expect(readRes.statusCode).toBe(200);
       expect(readRes.json().run.runId).toBe(created.run.runId);
+
+      // Cross-route idempotency parity: same key via /api/v1/stalled-deals/runs returns same run
+      const sameKeyDomain = await unifiedApp.inject({
+        method: 'POST',
+        url: '/api/v1/stalled-deals/runs',
+        headers: { authorization: `Bearer ${sellerJwt}` },
+        payload: { resourceId: 'DEAL-101', idempotencyKey: 'uni-idem-1' },
+      });
+      expect(sameKeyDomain.statusCode).toBe(202);
+      expect(sameKeyDomain.json().run.runId).toBe(created.run.runId);
+      expect(sameKeyDomain.json().replayed).toBe(true);
+
+      // Conflicting proposedProbabilityBps forwarded through unified route must return 409
+      const conflictUnified = await unifiedApp.inject({
+        method: 'POST',
+        url: '/api/v1/workflows/execute',
+        headers: { authorization: `Bearer ${sellerJwt}` },
+        payload: {
+          workflowId: 'wf_stalled_deal_recovery',
+          resourceId: 'DEAL-101',
+          idempotencyKey: 'uni-idem-1',
+          proposedProbabilityBps: 9000,
+        },
+      });
+      expect(conflictUnified.statusCode).toBe(409);
+      expect(conflictUnified.json().error).toBe('IDEMPOTENCY_CONFLICT');
     } finally {
       await unifiedApp.close();
       if (prevIssuer === undefined) delete process.env.OIDC_ISSUER; else process.env.OIDC_ISSUER = prevIssuer;

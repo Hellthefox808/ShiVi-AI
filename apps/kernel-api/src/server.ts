@@ -37,26 +37,6 @@ const AiRouteBodySchema = z.object({
 export function buildServer() {
   const server = Fastify({ logger: false });
 
-  // Register SSE Streaming Routes
-  registerSSERoutes(server);
-
-  // OpenAPI 3.1 contract summary derived from canonical /api/v1 endpoints
-  server.get('/api/v1/openapi.json', async () => ({
-    openapi: '3.1.0',
-    info: { title: 'ShiVi AI Control Plane API', version: '1.0.0' },
-    paths: {
-      '/livez': { get: { summary: 'Process liveness probe' } },
-      '/readyz': { get: { summary: 'Database and Redis readiness probe' } },
-      '/health': { get: { summary: 'Legacy health check' } },
-      '/api/v1/agents/register': { post: { summary: 'Register agent version (always starts in DRAFT)' } },
-      '/api/v1/stalled-deals/runs': { post: { summary: 'Start idempotent stalled-deal recovery run (202 Accepted)' } },
-      '/api/v1/runs/{id}': { get: { summary: 'Read authorized run state, proposal, receipts, and allowed actions' } },
-      '/api/v1/approvals/{id}/decisions': { post: { summary: 'Submit single-use independent approval decision' } },
-      '/api/v1/runs/{id}/evidence': { get: { summary: 'Verify and read canonical evidence chain and permitted sources' } },
-      '/api/v1/runs/{id}/events': { get: { summary: 'Read ordered resumable event log (Last-Event-ID)' } },
-    },
-  }));
-
   // Shared durable control plane instance (unified across /api/v1/stalled-deals/runs and /api/v1/workflows/execute)
   const oidcIssuer = process.env.OIDC_ISSUER;
   const oidcAudience = process.env.OIDC_AUDIENCE;
@@ -67,6 +47,41 @@ export function buildServer() {
         persistPath: process.env.SHIVI_CONTROL_PLANE_STATE_PATH || undefined,
       })
     : null;
+
+  // Register authenticated SSE streaming route (fails closed when OIDC env vars are unset)
+  registerSSERoutes(server, {
+    requireAuth: true,
+    authenticate:
+      sharedControlPlane && oidcIssuer && oidcAudience && oidcPublicKeyPem
+        ? (request) =>
+            verifyBearerToken(request.headers.authorization, {
+              issuer: oidcIssuer,
+              audience: oidcAudience,
+              publicKeyPem: oidcPublicKeyPem,
+              lookupMembership: (t, p) => sharedControlPlane.lookupMembership(t, p),
+              isSessionRevoked: (s) => sharedControlPlane.isSessionRevoked(s),
+            })
+        : undefined,
+  });
+
+  // OpenAPI 3.1 contract summary derived from canonical /api/v1 endpoints
+  server.get('/api/v1/openapi.json', async () => ({
+    openapi: '3.1.0',
+    info: { title: 'ShiVi AI Control Plane API', version: '1.0.0' },
+    paths: {
+      '/livez': { get: { summary: 'Process liveness probe' } },
+      '/readyz': { get: { summary: 'Database and Redis readiness probe' } },
+      '/health': { get: { summary: 'Legacy health check' } },
+      '/api/v1/agents/register': { post: { summary: 'Register agent version (always starts in DRAFT)' } },
+      '/api/v1/agents/stream': { get: { summary: 'Authenticated tenant-scoped SSE stream with Last-Event-ID resume' } },
+      '/api/v1/workflows/execute': { post: { summary: 'Unified workflow dispatch (wf_stalled_deal_recovery -> 202 Accepted)' } },
+      '/api/v1/stalled-deals/runs': { post: { summary: 'Start idempotent stalled-deal recovery run (202 Accepted)' } },
+      '/api/v1/runs/{id}': { get: { summary: 'Read authorized run state, proposal, receipts, and allowed actions' } },
+      '/api/v1/approvals/{id}/decisions': { post: { summary: 'Submit single-use independent approval decision' } },
+      '/api/v1/runs/{id}/evidence': { get: { summary: 'Verify and read canonical evidence chain and permitted sources' } },
+      '/api/v1/runs/{id}/events': { get: { summary: 'Read ordered resumable event log (Last-Event-ID)' } },
+    },
+  }));
 
   if (sharedControlPlane && oidcIssuer && oidcAudience && oidcPublicKeyPem) {
     registerControlPlaneRoutes(server, {
@@ -201,6 +216,9 @@ export function buildServer() {
       definitionName?: string;
       resourceId?: string;
       idempotencyKey?: string;
+      proposedStage?: string;
+      proposedProbabilityBps?: number;
+      approvalTtlMs?: number;
       input?: Record<string, unknown>;
     };
 
@@ -234,6 +252,10 @@ export function buildServer() {
         const accepted = sharedControlPlane.startStalledDealRun(principal, {
           resourceId,
           idempotencyKey: body.idempotencyKey,
+          proposedStage: body.proposedStage ?? (body.input?.proposedStage as string | undefined),
+          proposedProbabilityBps:
+            body.proposedProbabilityBps ?? (body.input?.proposedProbabilityBps as number | undefined),
+          approvalTtlMs: body.approvalTtlMs ?? (body.input?.approvalTtlMs as number | undefined),
         });
         return reply.status(202).send(accepted);
       } catch (err) {

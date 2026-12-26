@@ -38,6 +38,7 @@ export async function runSqlMigrations(connectionString: string, migrationsDir?:
       if (seen.has(file)) continue;
       const sql = fs.readFileSync(path.join(dir, file), 'utf8');
       const client = await pool.connect();
+      let txError: unknown;
       try {
         await client.query('BEGIN');
         await client.query(sql);
@@ -45,10 +46,15 @@ export async function runSqlMigrations(connectionString: string, migrationsDir?:
         await client.query('COMMIT');
         applied.push(file);
       } catch (err) {
-        await client.query('ROLLBACK');
+        txError = err;
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          // Preserve original migration failure if connection broke mid-transaction
+        }
         throw err;
       } finally {
-        client.release();
+        client.release(txError instanceof Error ? txError : undefined);
       }
     }
     return applied;

@@ -28,21 +28,10 @@ export class EnterpriseSearchDomainEngine {
    * Execute enterprise search with multi-tenant isolation and ACL role filters
    */
   public static async executeSearch(query: SearchQuery): Promise<SearchResult> {
-    const tenant = TenancyManager.getTenant(query.tenantId);
-    const tenancyCtx: TenancyContext = tenant ?? {
-      tenantId: query.tenantId,
-      organizationId: 'org-default',
-      environment: 'staging',
-      homeRegion: 'us-east-1',
-      policy: {
-        allowedRegions: ['us-east-1'],
-        maxRetentionDays: 90,
-        dataClassificationLimit: 'CONFIDENTIAL',
-        customEncryptionKeyRequired: false,
-        vectorIsolationEnabled: true,
-        agentMemoryIsolationEnabled: true,
-      },
-    };
+    const tenancyCtx: TenancyContext | undefined = TenancyManager.getTenant(query.tenantId);
+    if (!tenancyCtx) {
+      throw new Error(`TENANT_NOT_FOUND: Tenant '${query.tenantId}' is not registered.`);
+    }
 
     Logger.info(`[System 12: Enterprise Search] Query '${query.queryText}' for tenant '${query.tenantId}'`);
 

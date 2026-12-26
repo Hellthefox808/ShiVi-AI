@@ -340,4 +340,30 @@ describe('Phase 2 — Stalled-Deal Durable Journey (DEAL-101, R01–R14, R16)', 
     const evd = cp.getRunEvidence(approver, rManual.run.runId);
     expect(evd.entries.some((e) => e.action === 'TASK_EFFECT_AMBIGUOUS')).toBe(true);
   });
+
+  it('allows requester self-CANCEL and rejects mutated proposalHash replay on already-decided approval', () => {
+    const { cp, authFor } = setup();
+    const seller = authFor('tenant-a', 'user-seller-a', 'seller@tenant-a.test', 'sid-s');
+    const approver = authFor('tenant-a', 'user-approver-a', 'approver@tenant-a.test', 'sid-a');
+
+    const started = cp.startStalledDealRun(seller, { resourceId: 'DEAL-101', idempotencyKey: 'idem-self-cancel' });
+    const cancelled = cp.submitApprovalDecision(seller, started.approval.approvalId, {
+      decision: 'CANCEL',
+      proposalHash: started.approval.proposalHash,
+      reason: 'Withdrawing draft',
+    });
+    expect(cancelled.run.status).toBe('CANCELLED');
+
+    const run2 = cp.startStalledDealRun(seller, { resourceId: 'DEAL-101', idempotencyKey: 'idem-hash-replay' });
+    cp.submitApprovalDecision(approver, run2.approval.approvalId, {
+      decision: 'APPROVE',
+      proposalHash: run2.approval.proposalHash,
+    });
+    expect(() =>
+      cp.submitApprovalDecision(approver, run2.approval.approvalId, {
+        decision: 'APPROVE',
+        proposalHash: 'f'.repeat(64),
+      })
+    ).toThrow(/Proposal has changed/i);
+  });
 });

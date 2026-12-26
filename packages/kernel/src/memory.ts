@@ -38,6 +38,25 @@ export class MemoryIsolationViolationError extends Error {
 }
 
 export class AgentMemoryEngine {
+  private static indexLocks = new Map<string, Promise<void>>();
+
+  private static async withIndexLock<T>(tenantId: string, agentId: string, fn: () => Promise<T>): Promise<T> {
+    const lockKey = `${tenantId}:${agentId}`;
+    const prev = this.indexLocks.get(lockKey) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((res) => { release = res; });
+    const chain = prev.then(() => next);
+    this.indexLocks.set(lockKey, chain);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.indexLocks.get(lockKey) === chain) {
+        this.indexLocks.delete(lockKey);
+      }
+    }
+  }
   /**
    * Write an item to agent memory with tenant isolation enforcement
    */
@@ -68,14 +87,16 @@ export class AgentMemoryEngine {
       JSON.stringify({ tenantId: item.tenantId, redisKey })
     );
     
-    // Maintain an index set for the agent's memories
+    // Maintain an index set for the agent's memories (serialized per tenant+agent to avoid GET/SET races)
     const indexKey = `memory_index:${item.agentId}`;
-    
-    // For simplicity with basic ioredis wrapper, we can fetch index, append, and save
-    let indexStr = await RedisClientAdapter.get(item.tenantId, indexKey);
-    let indexArr: string[] = indexStr ? JSON.parse(indexStr) : [];
-    indexArr.push(redisKey);
-    await RedisClientAdapter.set(item.tenantId, indexKey, JSON.stringify(indexArr));
+    await this.withIndexLock(item.tenantId, item.agentId, async () => {
+      const indexStr = await RedisClientAdapter.get(item.tenantId, indexKey);
+      const indexArr: string[] = indexStr ? JSON.parse(indexStr) : [];
+      if (!indexArr.includes(redisKey)) {
+        indexArr.push(redisKey);
+      }
+      await RedisClientAdapter.set(item.tenantId, indexKey, JSON.stringify(indexArr));
+    });
 
     return memoryItem;
   }
@@ -153,27 +174,31 @@ export class AgentMemoryEngine {
   public static async clearWorkingMemory(requestTenantId: string, agentId: string): Promise<number> {
     const { RedisClientAdapter } = await import('@shivi/database');
     const indexKey = `memory_index:${agentId}`;
-    const indexStr = await RedisClientAdapter.get(requestTenantId, indexKey);
-    if (!indexStr) return 0;
 
-    const keys: string[] = JSON.parse(indexStr);
-    const retained: string[] = [];
-    let cleared = 0;
+    return this.withIndexLock(requestTenantId, agentId, async () => {
+      const indexStr = await RedisClientAdapter.get(requestTenantId, indexKey);
+      if (!indexStr) return 0;
 
-    for (const key of keys) {
-      const memStr = await RedisClientAdapter.get(requestTenantId, key);
-      if (!memStr) continue;
-      const item = JSON.parse(memStr) as AgentMemoryItem;
-      if (item.tier === 'WORKING') {
-        await RedisClientAdapter.del(requestTenantId, key);
-        cleared += 1;
-      } else {
-        retained.push(key);
+      const keys: string[] = JSON.parse(indexStr);
+      const retained: string[] = [];
+      let cleared = 0;
+
+      for (const key of keys) {
+        const memStr = await RedisClientAdapter.get(requestTenantId, key);
+        if (!memStr) continue;
+        const item = JSON.parse(memStr) as AgentMemoryItem;
+        if (item.tier === 'WORKING') {
+          await RedisClientAdapter.del(requestTenantId, key);
+          await RedisClientAdapter.del('__global_index__', `memory_owner:${item.id}`);
+          cleared += 1;
+        } else {
+          retained.push(key);
+        }
       }
-    }
 
-    await RedisClientAdapter.set(requestTenantId, indexKey, JSON.stringify(retained));
-    return cleared;
+      await RedisClientAdapter.set(requestTenantId, indexKey, JSON.stringify(retained));
+      return cleared;
+    });
   }
 
   /**

@@ -46,6 +46,9 @@ export class AuthError extends Error {
 }
 
 function base64UrlDecode(input: string): Buffer {
+  if (!/^[A-Za-z0-9_-]+$/.test(input)) {
+    throw new AuthError('INVALID_TOKEN', 'JWT segment contains invalid base64url characters.');
+  }
   const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
   const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
   return Buffer.from(padded, 'base64');
@@ -119,6 +122,7 @@ export function verifyBearerToken(
     tenant_id?: string;
     email?: string;
     sid?: string;
+    iat?: number;
     exp?: number;
     nbf?: number;
   };
@@ -126,7 +130,8 @@ export function verifyBearerToken(
   try {
     header = JSON.parse(base64UrlDecode(headerB64).toString('utf8'));
     payload = JSON.parse(base64UrlDecode(payloadB64).toString('utf8'));
-  } catch {
+  } catch (err) {
+    if (err instanceof AuthError) throw err;
     throw new AuthError('INVALID_TOKEN', 'JWT header or payload is not valid JSON.');
   }
 
@@ -135,12 +140,17 @@ export function verifyBearerToken(
   }
 
   const signingInput = `${headerB64}.${payloadB64}`;
-  const validSig = crypto.verify(
-    'RSA-SHA256',
-    Buffer.from(signingInput),
-    config.publicKeyPem,
-    base64UrlDecode(sigB64)
-  );
+  let validSig = false;
+  try {
+    validSig = crypto.verify(
+      'RSA-SHA256',
+      Buffer.from(signingInput),
+      config.publicKeyPem,
+      base64UrlDecode(sigB64)
+    );
+  } catch {
+    throw new AuthError('INVALID_SIGNATURE', 'JWT signature verification failed.');
+  }
   if (!validSig) {
     throw new AuthError('INVALID_SIGNATURE', 'JWT signature verification failed.');
   }
@@ -159,6 +169,9 @@ export function verifyBearerToken(
   const skew = config.clockSkewSeconds ?? 30;
   if (typeof payload.exp !== 'number' || payload.exp + skew <= nowSeconds) {
     throw new AuthError('TOKEN_EXPIRED', 'JWT token has expired.');
+  }
+  if (typeof payload.iat === 'number' && payload.iat > payload.exp) {
+    throw new AuthError('INVALID_CLAIMS', 'JWT iat cannot exceed exp.');
   }
   if (typeof payload.nbf === 'number' && payload.nbf - skew > nowSeconds) {
     throw new AuthError('TOKEN_NOT_YET_VALID', 'JWT token is not yet valid.');

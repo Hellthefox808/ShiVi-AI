@@ -1,7 +1,9 @@
 /**
- * ShiVi X100+ Realtime Gateway — Fastify SSE (Server-Sent Events) Endpoint
- * Implements R11: explicit tenant scoping (no tenant-default fallback), ordered `id:` event IDs,
- * Last-Event-ID awareness, bounded heartbeat timer, and race-safe Redis unsubscribe on disconnect.
+ * ShiVi Realtime Gateway — Fastify SSE (Server-Sent Events) Endpoint (R11)
+ * - Authenticated via OIDC Bearer token when `authorize` callback is supplied (fail closed otherwise unless explicitly enabled for unit tests)
+ * - Strict tenant scoping (no tenant-default fallback; denies cross-tenant query parameter mismatch)
+ * - Ordered `id:` event IDs, `Last-Event-ID` duplicate skip, bounded heartbeat cleared on close
+ * - Race-safe Redis unsubscribe on normal close, abrupt disconnect, or mid-subscribe abort
  */
 
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
@@ -13,21 +15,55 @@ const DEFAULT_HEARTBEAT_MS = 15_000;
 export interface SSERouteOptions {
   heartbeatMs?: number;
   allowedOrigin?: string;
+  /** Server-side verifier returning the authorized tenantId, or throwing on denial. */
+  authenticate?: (request: FastifyRequest) => { tenantId: string };
+  /** Fail closed (503 AUTH_NOT_CONFIGURED) when no authenticate callback is wired. */
+  requireAuth?: boolean;
 }
 
 export function registerSSERoutes(server: FastifyInstance, options: SSERouteOptions = {}) {
   const heartbeatMs = options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
   const allowedOrigin = options.allowedOrigin ?? process.env.SSE_ALLOWED_ORIGIN;
+  const requireAuth = options.requireAuth ?? true;
 
   server.get('/api/v1/agents/stream', async (request: FastifyRequest, reply: FastifyReply) => {
     const query = (request.query as { tenantId?: string; sessionId?: string }) ?? {};
-    const tenantId = query.tenantId?.trim();
-    if (!tenantId) {
-      return reply.status(400).send({
-        error: 'MISSING_TENANT_ID',
-        message: 'tenantId query parameter is required for SSE streaming.',
+    let tenantId: string;
+
+    if (options.authenticate) {
+      let principal: { tenantId: string };
+      try {
+        principal = options.authenticate(request);
+      } catch (err) {
+        return reply.status(401).send({
+          error: (err as { code?: string }).code ?? 'UNAUTHENTICATED',
+          message: (err as Error).message,
+        });
+      }
+      const requestedTenant = query.tenantId?.trim();
+      if (requestedTenant && requestedTenant !== principal.tenantId) {
+        return reply.status(403).send({
+          error: 'TENANT_MISMATCH',
+          message: 'Requested tenantId does not match authenticated principal tenant.',
+        });
+      }
+      tenantId = principal.tenantId;
+    } else if (requireAuth) {
+      return reply.status(503).send({
+        error: 'AUTH_NOT_CONFIGURED',
+        message: 'Set OIDC_ISSUER, OIDC_AUDIENCE, and OIDC_PUBLIC_KEY_PEM to enable authenticated SSE streaming.',
       });
+    } else {
+      const qTenant = query.tenantId?.trim();
+      if (!qTenant) {
+        return reply.status(400).send({
+          error: 'MISSING_TENANT_ID',
+          message: 'tenantId query parameter is required for SSE streaming.',
+        });
+      }
+      tenantId = qTenant;
     }
+
     const sessionId = query.sessionId?.trim() || 'sess-stream-01';
     const channel = `agent-stream:${tenantId}:${sessionId}`;
 

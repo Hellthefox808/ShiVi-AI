@@ -20,14 +20,24 @@ spec:
         prometheus.io/port: "9090"
     spec:
       serviceAccountName: shivi-kernel-api
+      automountServiceAccountToken: false
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
       containers:
         - name: kernel-api
-          image: gcr.io/PROJECT_ID/shivi-kernel-api:latest
+          # Override with immutable sha256 digest in release pipeline
+          image: gcr.io/shivi-platform/kernel-api:1.0.0
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
               name: http
             - containerPort: 9090
               name: metrics
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           env:
             - name: NODE_ENV
               value: production
@@ -43,6 +53,21 @@ spec:
                 secretKeyRef:
                   name: shivi-redis
                   key: connection-string
+            - name: OIDC_ISSUER
+              valueFrom:
+                secretKeyRef:
+                  name: shivi-oidc
+                  key: issuer
+            - name: OIDC_AUDIENCE
+              valueFrom:
+                secretKeyRef:
+                  name: shivi-oidc
+                  key: audience
+            - name: OIDC_PUBLIC_KEY_PEM
+              valueFrom:
+                secretKeyRef:
+                  name: shivi-oidc
+                  key: public-key-pem
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: "http://otel-collector.shivi-platform:4317"
             - name: OTEL_SERVICE_NAME
@@ -70,3 +95,6 @@ spec:
             runAsNonRoot: true
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL

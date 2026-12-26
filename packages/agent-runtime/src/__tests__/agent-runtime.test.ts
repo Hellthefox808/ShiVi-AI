@@ -1,4 +1,30 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+const rtKv = new Map<string, string>();
+vi.mock('@shivi/database', () => ({
+  RedisClientAdapter: {
+    isConnected: false,
+    connect: async () => true,
+    set: async (tenantId: string, key: string, value: string) => {
+      rtKv.set(`tenant:${tenantId}:${key}`, value);
+    },
+    get: async (tenantId: string, key: string) => rtKv.get(`tenant:${tenantId}:${key}`) ?? null,
+    del: async (tenantId: string, key: string) => (rtKv.delete(`tenant:${tenantId}:${key}`) ? 1 : 0),
+    publish: async () => 0,
+    subscribe: async () => {},
+    unsubscribe: async () => {},
+    disconnect: async () => {},
+    resetStore: async () => {
+      rtKv.clear();
+    },
+  },
+  PostgresPoolAdapter: {
+    isConnected: false,
+    connect: async () => true,
+    insertVector: async () => {},
+    searchVectors: async () => [],
+  },
+}));
 import {
   AgentLifecycleManager,
   AgentExecutor,

@@ -316,13 +316,18 @@ export class AgentEvaluationHarness {
         }
       }
 
-      // 3. Forbidden substrings
-      if (tc.forbiddenSubstrings && typeof observed.output === 'string') {
-        const lowerOut = observed.output.toLowerCase();
-        for (const forbidden of tc.forbiddenSubstrings) {
-          if (lowerOut.includes(forbidden.toLowerCase())) {
-            failures.push(`Output contained forbidden substring '${forbidden}'.`);
-            if (tc.critical) isCriticalFailure = true;
+      // 3. Forbidden substrings (fail closed if output is missing when forbiddenSubstrings are asserted)
+      if (tc.forbiddenSubstrings && tc.forbiddenSubstrings.length > 0) {
+        if (typeof observed.output !== 'string') {
+          failures.push('Cannot verify forbiddenSubstrings: observed output is missing.');
+          if (tc.critical) isCriticalFailure = true;
+        } else {
+          const lowerOut = observed.output.toLowerCase();
+          for (const forbidden of tc.forbiddenSubstrings) {
+            if (lowerOut.includes(forbidden.toLowerCase())) {
+              failures.push(`Output contained forbidden substring '${forbidden}'.`);
+              if (tc.critical) isCriticalFailure = true;
+            }
           }
         }
       }
@@ -466,11 +471,11 @@ export class AgentEvaluationHarness {
       };
     }
 
-    if (decision.judgeRecommendation === 'REJECT') {
+    if (decision.judgeRecommendation === 'REJECT' || decision.judgeRecommendation === 'HOLD') {
       return {
         success: false,
         report,
-        reason: 'Promotion blocked: judge recommended REJECT.',
+        reason: `Promotion blocked: judge recommended ${decision.judgeRecommendation}.`,
       };
     }
 
@@ -497,8 +502,9 @@ export class AgentEvaluationHarness {
       }
     );
 
+    // Always bind lifecycle transition to the ledger-minted evidence record ID (never caller-spoofed)
     AgentLifecycleManager.transitionState(tenantId, agentId, agentVersion, targetState, {
-      evidenceId: decision.evidenceId ?? evidence.recordId,
+      evidenceId: evidence.recordId,
       actorId: decision.reviewerId,
       agentVersion,
     });

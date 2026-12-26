@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#"><img src="https://img.shields.io/badge/Vitest-650%2F650%20Passed%20(Local)-success?style=for-the-badge&logo=vitest" alt="Tests"/></a>
+  <a href="#"><img src="https://img.shields.io/badge/Vitest-653%2F653%20Passed%20(Local)-success?style=for-the-badge&logo=vitest" alt="Tests"/></a>
   <a href="#"><img src="https://img.shields.io/badge/Suites-182%2F182%20Passed%20(Local)-success?style=for-the-badge&logo=vitest" alt="Suites"/></a>
   <a href="#"><img src="https://img.shields.io/badge/TypeScript-5.9.3%20(165%2F165%20Typecheck%20Clean)-blue?style=for-the-badge&logo=typescript" alt="TypeScript"/></a>
   <a href="#"><img src="https://img.shields.io/badge/Node.js-%E2%89%A518-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node"/></a>

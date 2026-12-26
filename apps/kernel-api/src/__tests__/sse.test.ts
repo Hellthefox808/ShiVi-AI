@@ -1,7 +1,5 @@
 /**
- * R11 — Ordered Resumable SSE Stream & Subscription Teardown Tests
- * Verifies explicit tenantId scoping, ordered `id:` event IDs, Last-Event-ID dedup on reconnect,
- * zero wildcard CORS by default, and listener count returning strictly to 0 baseline on disconnect.
+ * R11 — Authenticated, Ordered, Resumable SSE Stream & 20-Cycle Baseline Teardown Tests
  */
 
 import http from 'node:http';
@@ -68,69 +66,101 @@ function openSse(port: number, path: string, headers: Record<string, string> = {
   });
 }
 
-describe('R11 — SSE Stream Ordering, Resume Cursor & Baseline Teardown', () => {
+describe('R11 — SSE Auth, Ordering, Resume Cursor & 20-Cycle Teardown', () => {
   beforeEach(() => {
     channelSubs.clear();
     subscribeDelayMs = 0;
   });
 
-  it('rejects missing tenantId with 400 and omits wildcard CORS by default', async () => {
-    const app = Fastify({ logger: false });
-    registerSSERoutes(app, { heartbeatMs: 60_000 });
-    await app.ready();
+  it('fails closed with 503 when auth is unconfigured, and enforces 401/403 with authenticate()', async () => {
+    const unauthApp = Fastify({ logger: false });
+    registerSSERoutes(unauthApp, { heartbeatMs: 60_000 });
+    await unauthApp.ready();
+    const unconfigured = await unauthApp.inject({ method: 'GET', url: '/api/v1/agents/stream?tenantId=tenant-a' });
+    expect(unconfigured.statusCode).toBe(503);
+    expect(unconfigured.json().error).toBe('AUTH_NOT_CONFIGURED');
+    await unauthApp.close();
 
-    const bad = await app.inject({ method: 'GET', url: '/api/v1/agents/stream' });
-    expect(bad.statusCode).toBe(400);
-    expect(bad.json().error).toBe('MISSING_TENANT_ID');
-    await app.close();
+    const authApp = Fastify({ logger: false });
+    registerSSERoutes(authApp, {
+      heartbeatMs: 60_000,
+      authenticate: (req) => {
+        if (req.headers.authorization !== 'Bearer valid-a') {
+          throw Object.assign(new Error('Invalid token'), { code: 'UNAUTHENTICATED' });
+        }
+        return { tenantId: 'tenant-a' };
+      },
+    });
+    await authApp.ready();
+
+    const missing = await authApp.inject({ method: 'GET', url: '/api/v1/agents/stream' });
+    expect(missing.statusCode).toBe(401);
+
+    const crossTenant = await authApp.inject({
+      method: 'GET',
+      url: '/api/v1/agents/stream?tenantId=tenant-b',
+      headers: { authorization: 'Bearer valid-a' },
+    });
+    expect(crossTenant.statusCode).toBe(403);
+    expect(crossTenant.json().error).toBe('TENANT_MISMATCH');
+    await authApp.close();
   });
 
-  it('streams ordered id: events, skips already-seen seq on Last-Event-ID, and returns listener count to 0', async () => {
+  it('streams ordered id: events, skips already-seen seq on Last-Event-ID, and isolates two concurrent clients', async () => {
     const app = Fastify({ logger: false });
-    registerSSERoutes(app, { heartbeatMs: 60_000 });
+    registerSSERoutes(app, { heartbeatMs: 60_000, requireAuth: false });
     await app.listen({ port: 0, host: '127.0.0.1' });
     const addr = app.server.address() as { port: number };
     const channel = 'agent-stream:tenant-a:run-1';
 
-    const conn = await openSse(addr.port, '/api/v1/agents/stream?tenantId=tenant-a&sessionId=run-1', {
-      'last-event-id': '2',
-    });
-    expect(conn.res.statusCode).toBe(200);
-    expect(conn.res.headers['access-control-allow-origin']).toBeUndefined();
+    const c1 = await openSse(addr.port, '/api/v1/agents/stream?tenantId=tenant-a&sessionId=run-1', { 'last-event-id': '2' });
+    const c2 = await openSse(addr.port, '/api/v1/agents/stream?tenantId=tenant-a&sessionId=run-1');
+    expect(c1.res.statusCode).toBe(200);
+    expect(c1.res.headers['access-control-allow-origin']).toBeUndefined();
 
-    // Wait briefly for subscribe to attach
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(channelSubs.get(channel)?.size ?? 0).toBe(2);
+
+    // Close client 2 and verify client 1 still receives new events
+    await c2.close();
+    await new Promise((r) => setTimeout(r, 30));
     expect(channelSubs.get(channel)?.size ?? 0).toBe(1);
 
-    // Emit duplicate seq=2 (must be skipped) and new seq=4 (must be delivered with id: 4)
     for (const fn of channelSubs.get(channel) ?? []) {
       fn(JSON.stringify({ seq: 2, eventType: 'AGENT_STEP', tenantId: 'tenant-a', sessionId: 'run-1', data: { step: 'dup' }, timestamp: 1 }));
       fn(JSON.stringify({ seq: 4, eventType: 'TASK_COMPLETED', tenantId: 'tenant-a', sessionId: 'run-1', data: { step: 'final' }, timestamp: 2 }));
     }
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, 25));
 
-    const body = conn.chunks.join('');
-    expect(body).toContain('id: 3\n'); // Initial STATE_CHANGED resumed after cursor 2
+    const body = c1.chunks.join('');
+    expect(body).toContain('id: 3\n');
     expect(body).not.toContain('"step":"dup"');
     expect(body).toContain('id: 4\n');
     expect(body).toContain('"step":"final"');
 
-    await conn.close();
-    await new Promise((r) => setTimeout(r, 40));
+    await c1.close();
+    await new Promise((r) => setTimeout(r, 30));
     expect(channelSubs.size).toBe(0);
     await app.close();
   });
 
-  it('cleans up leaked subscription even if client disconnects while subscribe() is awaiting', async () => {
-    subscribeDelayMs = 60;
+  it('returns subscription count to 0 across 20 connect/disconnect cycles and racing mid-subscribe close', async () => {
     const app = Fastify({ logger: false });
-    registerSSERoutes(app, { heartbeatMs: 60_000 });
+    registerSSERoutes(app, { heartbeatMs: 60_000, requireAuth: false });
     await app.listen({ port: 0, host: '127.0.0.1' });
     const addr = app.server.address() as { port: number };
 
-    const conn = await openSse(addr.port, '/api/v1/agents/stream?tenantId=tenant-race&sessionId=s1');
-    await conn.close();
-    await new Promise((r) => setTimeout(r, 120));
+    for (let i = 0; i < 20; i++) {
+      const conn = await openSse(addr.port, `/api/v1/agents/stream?tenantId=tenant-cycle&sessionId=c${i}`);
+      await conn.close();
+    }
+    await new Promise((r) => setTimeout(r, 50));
+    expect(channelSubs.size).toBe(0);
+
+    subscribeDelayMs = 40;
+    const racing = await openSse(addr.port, '/api/v1/agents/stream?tenantId=tenant-race&sessionId=s1');
+    await racing.close();
+    await new Promise((r) => setTimeout(r, 100));
     expect(channelSubs.size).toBe(0);
     await app.close();
   });

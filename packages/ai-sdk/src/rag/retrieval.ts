@@ -63,11 +63,14 @@ export class VectorRetrievalEngine {
   ): Promise<VectorDocumentChunk[]> {
     const { PostgresPoolAdapter } = await import('@shivi/database');
 
+    // Over-fetch before post-filtering by classification & role ACL so higher-ranked restricted chunks
+    // do not starve authorized results, then slice back to topK.
+    const fetchLimit = Math.max(topK * 4, 20);
     const rawResults = await PostgresPoolAdapter.searchVectors(
       tenancyContext.tenantId,
       queryVector,
       userRoles,
-      topK
+      fetchLimit
     );
 
     const filtered = rawResults.filter((res) => {
@@ -87,7 +90,7 @@ export class VectorRetrievalEngine {
       return true;
     });
 
-    return filtered.map((res) => ({
+    return filtered.slice(0, topK).map((res) => ({
       documentId: res.documentId,
       chunkId: res.embeddingId,
       tenantId: res.tenantId,

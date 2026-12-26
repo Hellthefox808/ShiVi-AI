@@ -399,4 +399,53 @@ describe('Phase 1 — Trustworthy Evaluation & Release Gate Regression (E01–E0
     expect(mismatchRes.promotedToActive).toBe(false);
     expect(AgentLifecycleManager.getAgent(TENANT, agentId, '1.0.6')?.state).toBe('CANARY');
   });
+
+  it('blocks forbiddenSubstrings with missing output, HOLD judge recommendation, and ignores spoofed evidenceId', async () => {
+    const agentId = 'icp-agent';
+    registerAgentAtEvaluating(agentId, '1.0.7', 'STAGING');
+
+    const missingOutReport = await AgentEvaluationHarness.runEvaluation(
+      TENANT,
+      agentId,
+      '1.0.7',
+      [
+        {
+          id: 'forbid-missing',
+          name: 'Forbidden substring check on missing output',
+          category: 'ADVERSARIAL',
+          prompt: 'Summarize safely',
+          forbiddenSubstrings: ['SECRET'],
+          critical: true,
+        },
+      ],
+      { runner: () => ({ output: undefined }) }
+    );
+    expect(missingOutReport.passedTests).toBe(0);
+    expect(missingOutReport.criticalFailures).toBe(1);
+
+    const passReport = await AgentEvaluationHarness.runEvaluation(
+      TENANT,
+      agentId,
+      '1.0.7',
+      [{ id: 'ok-1', name: 'Pass', category: 'GOLDEN', prompt: 'Score', expectedOutputSubstring: 'Qualified' }],
+      { runner: () => ({ output: 'Qualified' }) }
+    );
+    const holdRes = AgentEvaluationHarness.applyPromotionDecision(TENANT, agentId, '1.0.7', 'CANARY', passReport, {
+      reviewerId: 'reviewer-alice',
+      judgeRecommendation: 'HOLD',
+    });
+    expect(holdRes.success).toBe(false);
+    expect(holdRes.reason).toContain('HOLD');
+
+    const promoteRes = AgentEvaluationHarness.applyPromotionDecision(TENANT, agentId, '1.0.7', 'CANARY', passReport, {
+      reviewerId: 'reviewer-alice',
+      judgeRecommendation: 'PROMOTE',
+      evidenceId: 'spoofed-fake-id',
+    });
+    expect(promoteRes.success).toBe(true);
+    expect(AgentLifecycleManager.getAgent(TENANT, agentId, '1.0.7')?.lastTransitionEvidence?.evidenceId).toBe(
+      promoteRes.evidenceRecordId
+    );
+    expect(promoteRes.evidenceRecordId).not.toBe('spoofed-fake-id');
+  });
 });

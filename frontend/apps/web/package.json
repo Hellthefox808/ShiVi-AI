@@ -6,7 +6,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/sync-static.mjs",
     "typecheck": "tsc --noEmit",
     "check:entry": "node scripts/check-entry-parity.mjs"
   }

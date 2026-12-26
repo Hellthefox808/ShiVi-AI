@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { EnterpriseSearchDomainEngine } from '../index.js';
 import { VectorRetrievalEngine } from '@shivi/ai-sdk';
+import { TenancyManager } from '@shivi/kernel';
 
 interface StoredVector {
   embeddingId: string;
@@ -46,9 +47,23 @@ vi.mock('@shivi/database', () => ({
 }));
 
 describe('ShiVi System 12: Enterprise Search Domain Suite', () => {
-  it('should execute search and return authorized vector chunks', async () => {
+  it('should execute search and return authorized vector chunks for registered tenant only', async () => {
     mockVectors.length = 0;
     VectorRetrievalEngine.resetIndex();
+    TenancyManager.registerTenant({
+      tenantId: 'tenant-search-1',
+      organizationId: 'org-search-1',
+      environment: 'staging',
+      homeRegion: 'us-east-1',
+      policy: {
+        allowedRegions: ['us-east-1'],
+        maxRetentionDays: 90,
+        dataClassificationLimit: 'CONFIDENTIAL',
+        customEncryptionKeyRequired: false,
+        vectorIsolationEnabled: true,
+        agentMemoryIsolationEnabled: true,
+      },
+    });
     await VectorRetrievalEngine.indexDocument({
       documentId: 'doc-search-1',
       chunkId: 'chk-s1',
@@ -68,5 +83,14 @@ describe('ShiVi System 12: Enterprise Search Domain Suite', () => {
 
     expect(res.totalHits).toBe(1);
     expect(res.chunks[0].chunkId).toBe('chk-s1');
+
+    await expect(
+      EnterpriseSearchDomainEngine.executeSearch({
+        tenantId: 'unregistered-ghost-tenant',
+        queryText: 'secret',
+        queryVector: [1, 0, 0],
+        userRoles: ['analyst'],
+      })
+    ).rejects.toThrow(/TENANT_NOT_FOUND/);
   });
 });

@@ -24,6 +24,7 @@ export function usd(dollars: number, period: ExactMoney['period'] = 'ANNUAL', as
 // ── 1. Vertex Labs Inbound Qualification ──────────────────────────────────────
 
 export interface LeadInput {
+  tenantId?: string;
   email: string;
   company: string;
   employees?: number | null;
@@ -54,7 +55,8 @@ export class LeadQualificationWorkflow {
   };
 
   public qualify(lead: LeadInput, nowMs: number): QualifiedLeadResult {
-    const dedupKey = lead.email.trim().toLowerCase();
+    const emailKey = lead.email.trim().toLowerCase();
+    const dedupKey = lead.tenantId ? `${lead.tenantId}:${emailKey}` : emailKey;
     const existing = this.assignments.get(dedupKey);
     if (existing) {
       return {
@@ -116,6 +118,7 @@ export class LeadQualificationWorkflow {
 
 export interface RenewalTelemetryEvent {
   eventId: string;
+  tenantId?: string;
   accountId: string;
   renewalArr: ExactMoney;
   usageDropPct: number; // 0-100
@@ -125,7 +128,7 @@ export interface RenewalTelemetryEvent {
 
 export interface RenewalEvaluation {
   accountId: string;
-  computedHealthScore: number; // 100 - min(35, usageDropPct) - openSev1Count * 15 (Wait: 100 - 35 - 17 = 48 with 2 Sev1 @ 8.5 each; let's document exact transparent formula!)
+  computedHealthScore: number; // 100 - usageDropPct - (openSev1Count * 8.5), clamped [0, 100]
   status: 'HEALTHY' | 'WATCH' | 'AT_RISK' | 'UNCERTAIN_STALE_DATA';
   staleTelemetry: boolean;
   escalationCreated: boolean;
@@ -136,15 +139,15 @@ export interface RenewalEvaluation {
 }
 
 export class RenewalRiskWorkflow {
-  private seenEvents = new Set<string>();
+  private seenResults = new Map<string, RenewalEvaluation>();
   private escalations = new Map<string, RenewalEvaluation>();
 
   public evaluate(event: RenewalTelemetryEvent, nowMs: number, maxAgeMs = 24 * 60 * 60 * 1000): RenewalEvaluation {
-    if (this.seenEvents.has(event.eventId)) {
-      const prev = this.escalations.get(event.accountId)!;
-      return { ...prev, replayed: true };
+    const eventScopeKey = `${event.tenantId ?? 'default'}:${event.accountId}:${event.eventId}`;
+    const priorEvent = this.seenResults.get(eventScopeKey);
+    if (priorEvent) {
+      return { ...priorEvent, replayed: true };
     }
-    this.seenEvents.add(event.eventId);
 
     const staleTelemetry = nowMs - event.telemetryAsOfMs > maxAgeMs;
     // Transparent documented formula: base 100 - usageDropPct - (openSev1Count * 8.5), clamped [0, 100]
@@ -159,7 +162,8 @@ export class RenewalRiskWorkflow {
           : 'HEALTHY';
 
     const shouldEscalate = !staleTelemetry && computedHealthScore < 60;
-    const existing = this.escalations.get(event.accountId);
+    const accountScopeKey = `${event.tenantId ?? 'default'}:${event.accountId}`;
+    const existing = this.escalations.get(accountScopeKey);
     const escalationId = shouldEscalate ? existing?.escalationId ?? `esc_${event.accountId}` : null;
 
     const result: RenewalEvaluation = {
@@ -173,7 +177,8 @@ export class RenewalRiskWorkflow {
       savedRevenue: usd(0, 'ANNUAL', event.renewalArr.asOf),
       replayed: false,
     };
-    this.escalations.set(event.accountId, result);
+    this.seenResults.set(eventScopeKey, result);
+    this.escalations.set(accountScopeKey, result);
     return result;
   }
 }
@@ -289,7 +294,11 @@ export interface ForecastRiskBriefing {
 }
 
 export class ExecutiveForecastWorkflow {
-  public computeBriefing(tenantId: string, opps: ForecastRiskOpportunity[]): ForecastRiskBriefing {
+  public computeBriefing(
+    tenantId: string,
+    opps: ForecastRiskOpportunity[],
+    asOf?: string
+  ): ForecastRiskBriefing {
     const seen = new Set<string>();
     const permitted: ForecastRiskOpportunity[] = [];
     let excludedUnavailableCount = 0;
@@ -307,6 +316,7 @@ export class ExecutiveForecastWorkflow {
 
     permitted.sort((a, b) => b.exposure.minorUnits - a.exposure.minorUnits);
     const totalMinor = permitted.reduce((sum, o) => sum + o.exposure.minorUnits, 0);
+    const derivedAsOf = asOf ?? permitted[0]?.exposure.asOf ?? new Date().toISOString().slice(0, 10);
 
     return {
       tenantId,
@@ -315,7 +325,7 @@ export class ExecutiveForecastWorkflow {
         minorUnits: totalMinor,
         period: 'QUARTERLY',
         rateSource: 'USD_EXACT_MINOR',
-        asOf: '2026-Q3',
+        asOf: derivedAsOf,
       },
       excludedUnavailableCount,
       rankedActions: permitted.slice(0, 3).map((o, idx) => ({

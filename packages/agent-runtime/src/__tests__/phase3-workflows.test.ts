@@ -173,4 +173,30 @@ describe('Phase 3 — Deterministic RevOps Workflows', () => {
     expect(afterRevoke.totalUniqueExposure.minorUnits).toBe(18_000_000); // $180,000
     expect(afterRevoke.excludedUnavailableCount).toBe(1);
   });
+
+  it('Renewal risk: isolates identical eventIds across different accounts/tenants without crashing', () => {
+    const wf = new RenewalRiskWorkflow();
+    const now = 1_700_000_000_000;
+    const a = wf.evaluate({
+      eventId: 'evt-shared',
+      tenantId: 'tenant-a',
+      accountId: 'acc-a',
+      renewalArr: usd(250_000),
+      usageDropPct: 35,
+      openSev1Count: 2,
+      telemetryAsOfMs: now - 1000,
+    }, now);
+    const b = wf.evaluate({
+      eventId: 'evt-shared',
+      tenantId: 'tenant-b',
+      accountId: 'acc-b',
+      renewalArr: usd(100_000),
+      usageDropPct: 5,
+      openSev1Count: 0,
+      telemetryAsOfMs: now - 1000,
+    }, now);
+    expect(a.computedHealthScore).toBe(48);
+    expect(b.computedHealthScore).toBe(95);
+    expect(b.replayed).toBe(false);
+  });
 });

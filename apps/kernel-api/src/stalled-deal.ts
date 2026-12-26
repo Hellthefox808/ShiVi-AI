@@ -57,6 +57,7 @@ export interface EvidenceSourceRecord {
   tenantId: string;
   sourceId: string;
   sourceVersion: string;
+  opportunityId?: string;
   classification: 'PUBLIC' | 'INTERNAL' | 'CONFIDENTIAL' | 'RESTRICTED';
   allowedRoles: string[];
   excerpt: string;
@@ -187,6 +188,12 @@ interface PersistedState {
 
 const GENESIS_HASH = '0'.repeat(64);
 const MAX_STREAM_BUFFER = 50;
+const CLASSIFICATION_RANK: Record<'PUBLIC' | 'INTERNAL' | 'CONFIDENTIAL' | 'RESTRICTED', number> = {
+  PUBLIC: 0,
+  INTERNAL: 1,
+  CONFIDENTIAL: 2,
+  RESTRICTED: 3,
+};
 
 export class ControlPlaneError extends Error {
   public readonly statusCode: number;
@@ -252,6 +259,7 @@ export function seedDefaultState(): PersistedState {
         tenantId: 'tenant-a',
         sourceId: 'note-A7',
         sourceVersion: 'v17',
+        opportunityId: 'DEAL-101',
         classification: 'CONFIDENTIAL',
         allowedRoles: ['SELLER', 'APPROVER', 'AUDITOR'],
         excerpt: noteA7Text,
@@ -262,6 +270,7 @@ export function seedDefaultState(): PersistedState {
         tenantId: 'tenant-b',
         sourceId: 'note-B2',
         sourceVersion: 'v4',
+        opportunityId: 'DEAL-101',
         classification: 'CONFIDENTIAL',
         allowedRoles: ['SELLER', 'APPROVER', 'AUDITOR'],
         excerpt: noteB2Text,
@@ -288,11 +297,16 @@ export function seedDefaultState(): PersistedState {
 export class StalledDealControlPlane {
   private state: PersistedState;
   private readonly persistPath?: string;
+  private readonly environment: 'development' | 'staging' | 'production';
   private nowFn: () => number;
 
-  constructor(options?: { persistPath?: string; nowFn?: () => number }) {
+  constructor(options?: { persistPath?: string; nowFn?: () => number; environment?: 'development' | 'staging' | 'production' }) {
     this.persistPath = options?.persistPath;
     this.nowFn = options?.nowFn ?? (() => Date.now());
+    const envName = process.env.NODE_ENV;
+    this.environment =
+      options?.environment ??
+      (envName === 'production' || envName === 'staging' ? envName : 'development');
     if (this.persistPath && fs.existsSync(this.persistPath)) {
       this.state = JSON.parse(fs.readFileSync(this.persistPath, 'utf8')) as PersistedState;
     } else {
@@ -310,7 +324,13 @@ export class StalledDealControlPlane {
     const dir = path.dirname(this.persistPath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     const tmp = `${this.persistPath}.${process.pid}.${crypto.randomUUID()}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), 'utf8');
+    const fd = fs.openSync(tmp, 'w');
+    try {
+      fs.writeFileSync(fd, JSON.stringify(this.state, null, 2), 'utf8');
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.renameSync(tmp, this.persistPath);
   }
 
@@ -454,7 +474,7 @@ export class StalledDealControlPlane {
       resourceClassification: opp.classification,
       actorRegion: principal.region,
       resourceRegion: opp.region,
-      environment: 'development',
+      environment: this.environment,
     });
     if (decision.effect === 'DENY') {
       throw new ControlPlaneError(403, 'FORBIDDEN', decision.reason);
@@ -496,7 +516,12 @@ export class StalledDealControlPlane {
     }
 
     const sources = this.state.sources.filter(
-      (s) => s.tenantId === principal.tenantId && !s.revoked && s.allowedRoles.some((r) => principal.roles.includes(r))
+      (s) =>
+        s.tenantId === principal.tenantId &&
+        !s.revoked &&
+        (!s.opportunityId || s.opportunityId === opp.externalId) &&
+        CLASSIFICATION_RANK[s.classification] <= CLASSIFICATION_RANK[principal.classificationCeiling] &&
+        s.allowedRoles.some((r) => principal.roles.includes(r))
     );
     const beforeWeighted = computeWeightedMinor(opp.amountMinor, opp.probabilityBps);
     const afterWeighted = computeWeightedMinor(opp.amountMinor, targetBps);
@@ -605,23 +630,33 @@ export class StalledDealControlPlane {
       (o) => o.tenantId === principal.tenantId && o.externalId === approval.targetResource
     )!;
 
-    const authz = evaluateActionMatrix({
-      action: 'DECIDE_APPROVAL',
-      resourceType: 'APPROVAL',
-      actorRoles: principal.roles,
-      actorClassificationCeiling: principal.classificationCeiling,
-      resourceClassification: opp.classification,
-      actorRegion: principal.region,
-      resourceRegion: opp.region,
-      environment: 'development',
-    });
-    if (authz.effect === 'DENY') {
-      throw new ControlPlaneError(403, 'FORBIDDEN', authz.reason);
+    // Sellers may CANCEL their own pending proposal (matches getRunView allowedActions);
+    // APPROVE/REJECT remain strictly restricted to independent APPROVER/ADMIN roles.
+    const isSelfCancel = input.decision === 'CANCEL' && principal.principalId === run.requestedBy;
+    if (!isSelfCancel) {
+      const authz = evaluateActionMatrix({
+        action: 'DECIDE_APPROVAL',
+        resourceType: 'APPROVAL',
+        actorRoles: principal.roles,
+        actorClassificationCeiling: principal.classificationCeiling,
+        resourceClassification: opp.classification,
+        actorRegion: principal.region,
+        resourceRegion: opp.region,
+        environment: this.environment,
+      });
+      if (authz.effect === 'DENY') {
+        throw new ControlPlaneError(403, 'FORBIDDEN', authz.reason);
+      }
     }
 
     // Separation of duties: seller cannot self-approve
     if (input.decision === 'APPROVE' && principal.principalId === run.requestedBy) {
       throw new ControlPlaneError(403, 'SELF_APPROVAL_DENIED', 'Requester cannot approve their own proposal.');
+    }
+
+    // Always validate proposalHash before replaying an already-decided approval
+    if (approval.proposalHash !== input.proposalHash) {
+      throw new ControlPlaneError(409, 'PROPOSAL_HASH_MISMATCH', 'Proposal has changed; approval invalidated.');
     }
 
     // Identical retry on an already-decided approval returns the existing decision & receipts (idempotent)
@@ -634,10 +669,6 @@ export class StalledDealControlPlane {
         };
       }
       throw new ControlPlaneError(409, 'APPROVAL_ALREADY_DECIDED', `Approval already decided as '${approval.decision}'.`);
-    }
-
-    if (approval.proposalHash !== input.proposalHash) {
-      throw new ControlPlaneError(409, 'PROPOSAL_HASH_MISMATCH', 'Proposal has changed; approval invalidated.');
     }
 
     const now = this.nowFn();
@@ -922,7 +953,10 @@ export class StalledDealControlPlane {
       )
       .filter(
         (s): s is EvidenceSourceRecord =>
-          Boolean(s) && !s!.revoked && s!.allowedRoles.some((r) => principal.roles.includes(r))
+          Boolean(s) &&
+          !s!.revoked &&
+          CLASSIFICATION_RANK[s!.classification] <= CLASSIFICATION_RANK[principal.classificationCeiling] &&
+          s!.allowedRoles.some((r) => principal.roles.includes(r))
       );
 
     return {
