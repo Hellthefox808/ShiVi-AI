@@ -1,8 +1,11 @@
 {
   "version": 2,
+  "framework": null,
+  "buildCommand": "pnpm --filter @shivi/app-web run build",
+  "outputDirectory": "public",
   "cleanUrls": true,
   "rewrites": [
     { "source": "/workspace", "destination": "/deal-workspace.html" },
-    { "source": "/((?!api/|livez$|readyz$|health$|deal-workspace\\.html$|assets/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|livez$|readyz$|health$|deal-workspace\\.html$|favicon\\.svg$|favicon\\.ico$|assets/).*)", "destination": "/index.html" }
   ]
 }

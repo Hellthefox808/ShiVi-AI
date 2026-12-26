@@ -4,7 +4,7 @@
  * and data governance primitives (source tracking, lineage, quality, freshness, schema drift).
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { PolicyEngine } from '@shivi/service-policy';
+import { PolicyEngine } from '../index.js';
 
 describe('Policy Engine', () => {
   const tenantId = 'tenant_policy_test';

@@ -10,10 +10,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Hellthefox808/ShiVi-AI/actions/workflows/ci.yml"><img src="https://github.com/Hellthefox808/ShiVi-AI/actions/workflows/ci.yml/badge.svg" alt="CI Status"/></a>
   <a href="#"><img src="https://img.shields.io/badge/Vitest-653%2F653%20Passed%20(Local)-success?style=for-the-badge&logo=vitest" alt="Tests"/></a>
   <a href="#"><img src="https://img.shields.io/badge/Suites-182%2F182%20Passed%20(Local)-success?style=for-the-badge&logo=vitest" alt="Suites"/></a>
-  <a href="#"><img src="https://img.shields.io/badge/TypeScript-5.9.3%20(165%2F165%20Typecheck%20Clean)-blue?style=for-the-badge&logo=typescript" alt="TypeScript"/></a>
-  <a href="#"><img src="https://img.shields.io/badge/Node.js-%E2%89%A518-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node"/></a>
+  <a href="#"><img src="https://img.shields.io/badge/Node.js-%E2%89%A524%20LTS-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node"/></a>
   <a href="#"><img src="https://img.shields.io/badge/pnpm-9.15.9%20Monorepo-F69220?style=for-the-badge&logo=pnpm&logoColor=white" alt="pnpm"/></a>
   <a href="#"><img src="https://img.shields.io/badge/License-Proprietary-red?style=for-the-badge" alt="License"/></a>
 </p>
@@ -191,16 +191,18 @@ pnpm --filter @shivi/contracts --filter @shivi/kernel --filter @shivi/database -
 ```bash
 # 1. Clone the repository
 git clone https://github.com/Hellthefox808/ShiVi-AI.git
-cd ShiVi
+cd ShiVi-AI
 
 # 2. Install dependencies
-pnpm install
+pnpm install --frozen-lockfile
 
-# 3. Run all unit test suites
-npx vitest run
+# 3. Build all packages in topological DAG order, typecheck, and run Vitest
+pnpm run build
+pnpm run typecheck
+pnpm exec vitest run
 
 # 4. Open the Interactive Control Plane
-# Simply open public/index.html in any modern browser!
+# Simply open public/index.html (or public/deal-workspace.html) in any modern browser!
 ```
 
 ---

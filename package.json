@@ -4,9 +4,9 @@
   "private": true,
   "description": "ShiVi X100+ AI-Native Enterprise Operating Ecosystem",
   "scripts": {
-    "build": "pnpm --recursive run build",
+    "build": "node scripts/build-workspace.mjs",
     "test": "vitest run",
-    "typecheck": "pnpm --recursive run typecheck"
+    "typecheck": "pnpm --recursive --workspace-concurrency=4 run typecheck"
   },
   "devDependencies": {
     "@types/node": "^26.2.0",

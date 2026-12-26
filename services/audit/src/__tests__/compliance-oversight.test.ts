@@ -4,7 +4,7 @@
  * human approval workflows, escalation paths, incident lifecycle, and governance scoring.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { AuditService } from '@shivi/service-audit';
+import { AuditService } from '../index.js';
 
 describe('Compliance & Human Oversight Control Plane', () => {
   const tenantId = 'tenant_compliance_test';

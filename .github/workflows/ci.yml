@@ -26,10 +26,10 @@ jobs:
 
     steps:
       - name: Checkout Source Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node-version }}
 
@@ -44,7 +44,7 @@ jobs:
         run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
 
       - name: Cache pnpm Dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
@@ -53,6 +53,9 @@ jobs:
 
       - name: Install Dependencies (Strict Frozen Lockfile)
         run: pnpm install --frozen-lockfile
+
+      - name: Build All Workspace Packages (Topological DAG Waves)
+        run: node scripts/build-workspace.mjs
 
       - name: Verify Frontend Entry Parity & Vercel Routing Safety
         run: pnpm --filter @shivi/app-web run check:entry
@@ -65,9 +68,6 @@ jobs:
 
       - name: Run Typecheck Across All Workspace Packages
         run: pnpm --recursive --workspace-concurrency=4 run typecheck
-
-      - name: Build All Workspace Packages
-        run: pnpm --recursive --workspace-concurrency=4 run build
 
       - name: Execute Full Vitest Suite
         run: pnpm exec vitest run
@@ -108,10 +108,10 @@ jobs:
 
     steps:
       - name: Checkout Source Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js 24.x
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24.x
 

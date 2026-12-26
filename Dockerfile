@@ -17,10 +17,10 @@ COPY apps/ ./apps/
 COPY frontend/ ./frontend/
 RUN pnpm install --frozen-lockfile
 
-# Build stage — compile all packages, then prune devDependencies safely in place
+# Build stage — compile all packages in topological DAG order, then prune devDependencies safely in place
 FROM dependencies AS builder
 COPY . .
-RUN pnpm --recursive run build && pnpm prune --prod --config.confirm-modules-purge=false
+RUN node scripts/build-workspace.mjs && pnpm prune --prod --config.confirm-modules-purge=false
 
 # Production runner stage — non-root user, pruned runtime dependencies, minimal attack surface
 FROM base AS runner
