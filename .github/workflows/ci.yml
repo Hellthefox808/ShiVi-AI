@@ -2,7 +2,7 @@ name: ShiVi Enterprise CI/CD Pipeline
 
 on:
   push:
-    branches: [ main, master, develop, 'enterprise/**' ]
+    branches: [ main, master, develop, 'enterprise/**', 'fix/**' ]
   pull_request:
     branches: [ main, master ]
 

@@ -54,6 +54,12 @@ if (
 ) {
   errors.push('vercel.json SPA rewrite must exclude /api/, /livez, /readyz, and /deal-workspace.html.');
 }
+if (vercel.cleanUrls === true && vercel.rewrites?.some((r) => String(r.destination).endsWith('.html'))) {
+  errors.push('vercel.json cleanUrls:true conflicts with .html rewrite destinations (causes 404 on Vercel).');
+}
+if (!fs.existsSync(path.join(root, 'public/favicon.svg')) || !fs.existsSync(path.join(root, 'public/favicon.ico'))) {
+  errors.push('public/favicon.svg and public/favicon.ico must both exist.');
+}
 
 if (errors.length > 0) {
   console.error('ENTRY_PARITY_FAILED:', errors);

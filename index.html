@@ -933,14 +933,14 @@
       </nav>
 
       <div class="nav-actions">
-        <select class="tenant-select-dropdown" id="tenant-select" onchange="handleTenantChange(this.value)">
+        <select class="tenant-select-dropdown" id="tenant-select" name="tenant" aria-label="Select tenant" onchange="handleTenantChange(this.value)">
           <option value="tenant_prod_acme">Acme Corp ($1.54M ARR)</option>
           <option value="tenant_northstar">Northstar Tech ($2.10M ARR)</option>
           <option value="tenant_vertex">Vertex Labs ($850K ARR)</option>
         </select>
         <div class="status-badge-live">
           <div class="pulse-dot"></div>
-          <span>471 Tests (100% Pass)</span>
+          <span>653 Vitest Tests (Local)</span>
         </div>
       </div>
     </div>
@@ -1364,7 +1364,7 @@
         <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.75rem; margin-bottom:1rem">
           <div class="form-group" style="margin-bottom:0">
             <label class="form-label">Specialized Agent</label>
-            <select class="form-control" id="cmd-agent-select">
+            <select class="form-control" id="cmd-agent-select" name="agent" aria-label="Select agent">
               <option value="orchestrator-agent">Master Orchestrator Agent</option>
               <option value="deal-risk-agent">Deal Risk & Slippage Agent</option>
               <option value="buying-committee-agent">Buying Committee Mapping Agent</option>
@@ -1376,7 +1376,7 @@
 
           <div class="form-group" style="margin-bottom:0">
             <label class="form-label">Model Router</label>
-            <select class="form-control" id="cmd-model-select">
+            <select class="form-control" id="cmd-model-select" name="model" aria-label="Select model">
               <option value="gemini-1.5-pro">Gemini 1.5 Pro (Deep Reasoning)</option>
               <option value="claude-3-5-sonnet">Claude 3.5 Sonnet (Code & Policy)</option>
               <option value="gpt-4o">GPT-4o (Multimodal)</option>
@@ -1386,14 +1386,14 @@
 
           <div class="form-group" style="margin-bottom:0">
             <label class="form-label">Risk Policy Gate</label>
-            <select class="form-control">
+            <select class="form-control" id="cmd-risk-select" name="riskCeiling" aria-label="Risk ceiling">
               <option>Enforce Sanitizer & Audit</option>
               <option>Strict HITL Approval Gate</option>
             </select>
           </div>
         </div>
 
-        <textarea class="form-control" id="cmd-prompt-input" style="height:85px; margin-bottom:1rem;" placeholder="Enter instructions for governed agent execution...">Execute comprehensive Q3 pipeline forecast, analyze deal risk factors, and commit cryptographic evidence block.</textarea>
+        <textarea class="form-control" id="cmd-prompt-input" name="prompt" aria-label="Agent task prompt" style="height:85px; margin-bottom:1rem;" placeholder="Enter instructions for governed agent execution...">Execute comprehensive Q3 pipeline forecast, analyze deal risk factors, and commit cryptographic evidence block.</textarea>
 
         <div style="display:flex; justify-content:space-between; align-items:center;">
           <button class="btn-hero-primary" onclick="dispatchCustomTask()">
@@ -1454,12 +1454,9 @@
         </div>
 
         <div class="console-terminal" id="harness-terminal">
-          <div class="term-line-info">[Harness Runner] Initializing benchmark suite for 38 Core Agents...</div>
-          <div class="term-line-success">[Benchmark 1/4] Golden Standard Task Suite: 38/38 Passed (Score: 98.5%)</div>
-          <div class="term-line-success">[Benchmark 2/4] Adversarial Prompt Injection Defense: 0 breaches (Score: 100%)</div>
-          <div class="term-line-success">[Benchmark 3/4] Tool Failure & Circuit Breaking: Self-healed cleanly (Score: 97.4%)</div>
-          <div class="term-line-evidence">[Benchmark 4/4] Capability T0-T5 Gate & HITL Enforcement: 100% compliant.</div>
-          <div class="term-line-info">[Harness Result] All 38 Agents certified for CANARY and PRODUCTION promotion.</div>
+          <div class="term-line-info">[Harness Runner] 38 agent definitions registered (docs/agent-inventory.md).</div>
+          <div class="term-line-warning">[Honest Status] Live model evaluation status: NOT_RUN_LIVE until held-out datasets execute through AgentEvaluationHarness.runEvaluation().</div>
+          <div class="term-line-info">[Unit Suites] Local Vitest checks validate deterministic harnesses, policy gates, and workflow fixtures — separate from live LLM benchmarks.</div>
         </div>
       </div>
     </div>
@@ -1482,11 +1479,11 @@
         <form onsubmit="handleDirectLogin(event)">
           <div class="form-group">
             <label class="form-label">Enterprise Email</label>
-            <input type="email" class="form-control" value="operator@acme.shivi.ai" required>
+            <input type="email" id="sso-email" name="email" autocomplete="username" aria-label="Work email" class="form-control" value="operator@acme.shivi.ai" required>
           </div>
           <div class="form-group">
             <label class="form-label">Access Token / Password</label>
-            <input type="password" class="form-control" value="••••••••••••" required>
+            <input type="password" id="sso-password" name="password" autocomplete="current-password" aria-label="Password" class="form-control" value="••••••••••••" required>
           </div>
           <button type="submit" class="btn-hero-primary" style="width:100%; justify-content:center;">
             Launch Authenticated Workspace →
@@ -1628,7 +1625,7 @@
         <div style="color:var(--cyan); font-weight:700; margin-bottom:0.4rem">📌 DECISION PROVENANCE & LINEAGE AUDIT PROOF</div>
         <div>Model: <strong>gemini-1.5-pro (002)</strong> · Agent: <strong>executive-intelligence-agent (v1.0.0)</strong></div>
         <div>Governing Policy: <strong>pol_revops_forecast_provenance_v2</strong> · Evidence Freshness: <strong>45,000ms (Fresh)</strong></div>
-        <div>Distributed Trace ID: <strong>trc_exec_fcst_9941a8</strong> · Verification State: <strong>VERIFIED (100% Deterministic)</strong></div>
+        <div>Distributed Trace ID: <strong>sample_preview_only</strong> · Verification State: <strong>UI PREVIEW (Connect API for live ledger verification)</strong></div>
       </div>
     </div>
 
@@ -1809,11 +1806,11 @@
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1rem">
           <div>
             <label class="form-label">Raw Input Context</label>
-            <textarea class="form-control" id="pii-input-box" rows="4" style="font-family:var(--font-mono); font-size:0.85rem">Contact VP John Doe at john.doe@enterprise.com or call 555-123-4567. SSN: 123-45-6789. API Key: sk-12345678901234567890.</textarea>
+            <textarea class="form-control" id="pii-input-box" name="piiInput" aria-label="Sample text to scan for PII" rows="4" style="font-family:var(--font-mono); font-size:0.85rem">Contact VP John Doe at john.doe@enterprise.com or call 555-123-4567. SSN: 123-45-6789. API Key: sk-12345678901234567890.</textarea>
           </div>
           <div>
             <label class="form-label">Sanitized Output Context</label>
-            <textarea class="form-control" id="pii-output-box" rows="4" style="font-family:var(--font-mono); font-size:0.85rem; color:var(--cyan)" readonly></textarea>
+            <textarea class="form-control" id="pii-output-box" name="piiOutput" aria-label="Redacted output" rows="4" style="font-family:var(--font-mono); font-size:0.85rem; color:var(--cyan)" readonly></textarea>
           </div>
         </div>
         <button class="btn-hero-primary" onclick="runPIIRedactionDemo()">Run Pre-Context PII Redaction</button>
@@ -2110,49 +2107,55 @@
       const wf = workflowsCatalog[activeWorkflowKey];
       if (!wf) return;
 
+      function appendTermLine(container, className, text) {
+        const div = document.createElement('div');
+        div.className = className;
+        div.textContent = text;
+        container.appendChild(div);
+      }
+
       const term = document.getElementById('wf-execution-terminal');
       const statusBadge = document.getElementById('wf-graph-status');
       statusBadge.innerText = 'EXECUTING WORKFLOW';
       statusBadge.style.color = 'var(--cyan)';
 
-      term.innerHTML = `<div class="term-line-info">[${new Date().toISOString()}] Initializing durable execution for graph '${wf.id}'...</div>`;
+      term.textContent = '';
+      appendTermLine(term, 'term-line-info', `[${new Date().toISOString()}] Submitting durable execution request for graph '${wf.id}'...`);
 
       try {
-        const response = await fetch('http://localhost:3000/api/v1/workflows/execute', {
+        const response = await fetch('/api/v1/workflows/execute', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            tenantId: 'tenant-default',
+            workflowId: wf.id,
             definitionName: wf.id,
             idempotencyKey: 'idem_' + Date.now(),
             input: { trigger: 'manual' }
           })
         });
-        
-        const data = await response.json();
-        
+
+        const rawText = await response.text();
+        let data = {};
+        try { data = rawText ? JSON.parse(rawText) : {}; } catch { data = { message: rawText }; }
+
         if (!response.ok) {
-           term.innerHTML += `<div class="term-line-warning">✘ Workflow Execution Failed: ${data.message || data.error}</div>`;
-           statusBadge.innerText = 'FAILED';
-           statusBadge.style.color = 'var(--red)';
-           return;
+          appendTermLine(term, 'term-line-warning', `✘ Workflow Request Rejected (HTTP ${response.status}): ${data.message || data.error || 'API unavailable'}`);
+          statusBadge.innerText = 'FAILED / DISCONNECTED';
+          statusBadge.style.color = 'var(--red)';
+          return;
         }
 
         wf.steps.forEach((s, idx) => {
           const node = document.getElementById('wf-node-' + s.id);
           if (node) node.className = 'wf-step-node completed';
-          const hash = 'blk_' + Math.random().toString(36).substring(2, 10);
-          term.innerHTML += `
-            <div class="term-line-success">✔ [Step ${idx + 1}/${wf.steps.length}] ${s.name} (Agent: ${s.agent})</div>
-            <div class="term-line-evidence">  ↳ SHA-256 Ledger Hash: ${hash} | Duration: ${150 + idx * 30}ms</div>
-          `;
+          appendTermLine(term, 'term-line-success', `• [Step ${idx + 1}/${wf.steps.length}] ${s.name} (Agent: ${s.agent})`);
         });
-        
-        statusBadge.innerText = 'COMPLETED & AUDITED';
+
+        statusBadge.innerText = data.run?.status || data.status || 'ACCEPTED';
         statusBadge.style.color = 'var(--green)';
-        term.innerHTML += `<div class="term-line-info">[${new Date().toISOString()}] Graph '${wf.id}' (Workflow ID: ${data.workflowId}) completed with 100% verification. State committed.</div>`;
+        appendTermLine(term, 'term-line-info', `[${new Date().toISOString()}] Graph '${wf.id}' ID: ${data.run?.runId || data.workflowId || 'pending'} — status: ${statusBadge.innerText}.`);
       } catch (err) {
-        term.innerHTML += `<div class="term-line-warning">✘ Network/API Error: ${err.message}</div>`;
+        appendTermLine(term, 'term-line-warning', `✘ Network/API Error (no simulated completion): ${err.message}`);
         statusBadge.innerText = 'FAILED';
         statusBadge.style.color = 'var(--red)';
       }
@@ -2400,43 +2403,51 @@
       stepsContainer.innerHTML = '';
 
       try {
-        const response = await fetch('http://localhost:3000/api/v1/workflows/execute', {
+        const response = await fetch('/api/v1/workflows/execute', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            tenantId: 'tenant-default',
             definitionName: 'scenario_' + num,
             idempotencyKey: 'idem_scen_' + Date.now(),
             input: { target: scen.target }
           })
         });
 
-        const data = await response.json();
-        
+        const rawText = await response.text();
+        let data = {};
+        try { data = rawText ? JSON.parse(rawText) : {}; } catch { data = { message: rawText }; }
+
         if (!response.ok) {
-           document.getElementById('active-scenario-target').innerText = '✘ Execution Failed: ' + (data.message || data.error);
-           return;
+          document.getElementById('active-scenario-target').innerText = '✘ Request Rejected (HTTP ' + response.status + '): ' + (data.message || data.error || 'API unavailable');
+          return;
         }
 
-        document.getElementById('active-scenario-target').innerText = scen.target + ` (Verified by Workflow ID: ${data.workflowId})`;
+        document.getElementById('active-scenario-target').innerText = scen.target + ` (Run ID: ${data.run?.runId || data.workflowId || 'pending'})`;
 
         scen.steps.forEach((s, idx) => {
           const div = document.createElement('div');
           div.className = 'wf-step-node' + (s.approval ? ' waiting-approval' : ' completed');
-          const hash = 'blk_' + Math.random().toString(36).substring(2, 10);
-          div.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.3rem">
-              <span style="font-weight:700; color:#fff">[Step ${idx + 1}] ${s.agent}</span>
-              <span style="font-family:var(--font-mono); font-size:0.75rem; color:var(--cyan)">SHA-256 Block #${hash}</span>
-            </div>
-            <div style="color:var(--text-muted); font-size:0.85rem; margin-bottom:0.4rem">${s.action}</div>
-            <div style="background:#04060a; border:1px solid var(--border); border-radius:6px; padding:0.55rem; font-family:var(--font-mono); font-size:0.8rem; color:#a7f3d0">${s.out}</div>
-          `;
+          const header = document.createElement('div');
+          header.style.cssText = 'display:flex; justify-content:space-between; align-items:center; margin-bottom:0.3rem';
+          const title = document.createElement('span');
+          title.style.cssText = 'font-weight:700; color:#fff';
+          title.textContent = `[Step ${idx + 1}] ${s.agent}`;
+          const tag = document.createElement('span');
+          tag.style.cssText = 'font-family:var(--font-mono); font-size:0.75rem; color:var(--cyan)';
+          tag.textContent = s.approval ? 'Approval gate' : 'Preview step';
+          header.append(title, tag);
+          const action = document.createElement('div');
+          action.style.cssText = 'color:var(--text-muted); font-size:0.85rem; margin-bottom:0.4rem';
+          action.textContent = s.action;
+          const out = document.createElement('div');
+          out.style.cssText = 'background:#04060a; border:1px solid var(--border); border-radius:6px; padding:0.55rem; font-family:var(--font-mono); font-size:0.8rem; color:#a7f3d0';
+          out.textContent = s.out;
+          div.append(header, action, out);
           stepsContainer.appendChild(div);
         });
         display.scrollIntoView({ behavior: 'smooth' });
       } catch (err) {
-        document.getElementById('active-scenario-target').innerText = '✘ API Error: ' + err.message;
+        document.getElementById('active-scenario-target').innerText = '✘ API Error (no simulated completion): ' + err.message;
       }
     }
 
@@ -2451,67 +2462,76 @@
       const prompt = document.getElementById('cmd-prompt-input').value;
       const term = document.getElementById('cmd-terminal');
 
-      const hash = 'blk_' + Math.random().toString(36).substring(2, 10);
-      term.innerHTML += `
-        <div style="border-top:1px dashed var(--border); margin:0.5rem 0; padding-top:0.5rem">
-          <div class="term-line-info">[${new Date().toISOString()}] Routing '${agent}' via '${model}' to ShiVi Kernel...</div>
-          <div style="color:#cbd5e1">Prompt: "${prompt}"</div>
-        </div>
-      `;
+      const block = document.createElement('div');
+      block.style.cssText = 'border-top:1px dashed var(--border); margin:0.5rem 0; padding-top:0.5rem';
+      const info = document.createElement('div');
+      info.className = 'term-line-info';
+      info.textContent = `[${new Date().toISOString()}] Routing '${agent}' via '${model}' to ShiVi Kernel...`;
+      const pLine = document.createElement('div');
+      pLine.style.color = '#cbd5e1';
+      pLine.textContent = `Prompt: "${prompt}"`;
+      block.append(info, pLine);
+      term.appendChild(block);
       term.scrollTop = term.scrollHeight;
 
       try {
-        const response = await fetch('http://localhost:3000/api/v1/agents/execute', {
+        const response = await fetch('/api/v1/agents/execute', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             taskId: 'task_' + Date.now(),
-            tenantId: 'tenant-default',
             agentId: agent,
             agentVersion: 'v1',
             inputPrompt: prompt,
-            capabilityTokenId: 'cap-admin-1',
             maxCostUSD: 1.0
           })
         });
-        
-        const data = await response.json();
-        
+
+        const rawText = await response.text();
+        let data = {};
+        try { data = rawText ? JSON.parse(rawText) : {}; } catch { data = { message: rawText }; }
+
+        const line = document.createElement('div');
         if (!response.ok) {
-           term.innerHTML += `<div class="term-line-warning">✘ Execution Failed: ${data.message || data.error}</div>`;
+          line.className = 'term-line-warning';
+          line.textContent = `✘ Request Rejected (HTTP ${response.status}): ${data.message || data.error || 'API unavailable'}`;
+          block.appendChild(line);
         } else {
-           term.innerHTML += `
-             <div class="term-line-success">✔ Output: ${data.finalOutput}</div>
-             <div class="term-line-evidence">✔ Evidence Hash: ${data.evidenceRecordId || hash} (Cost: $${data.totalCostUSD})</div>
-           `;
+          line.className = 'term-line-success';
+          line.textContent = `✔ Output: ${data.finalOutput || ''}`;
+          const evLine = document.createElement('div');
+          evLine.className = 'term-line-evidence';
+          evLine.textContent = `✔ Evidence Record: ${data.evidenceRecordId || 'none'} (Cost: $${data.totalCostUSD ?? 0})`;
+          block.append(line, evLine);
         }
       } catch (err) {
-        term.innerHTML += `<div class="term-line-warning">✘ Network/API Error: ${err.message}</div>`;
+        const errLine = document.createElement('div');
+        errLine.className = 'term-line-warning';
+        errLine.textContent = `✘ Network/API Error (no simulated execution): ${err.message}`;
+        block.appendChild(errLine);
       }
       term.scrollTop = term.scrollHeight;
     }
 
     function runHarnessSuite() {
       const term = document.getElementById('harness-terminal');
-      term.innerHTML += `
-        <div style="border-top:1px dashed var(--border); margin:0.5rem 0; padding-top:0.5rem">
-          <div class="term-line-info">[${new Date().toISOString()}] Re-running benchmark suite across 38 Core Agents...</div>
-          <div class="term-line-success">✔ 152 Test Vectors Evaluated: 100% Passed</div>
-          <div class="term-line-evidence">✔ Golden Accuracy: 98.5% · Groundedness: 96.0% · Zero Hallucinations</div>
-        </div>
-      `;
+      const block = document.createElement('div');
+      block.style.cssText = 'border-top:1px dashed var(--border); margin:0.5rem 0; padding-top:0.5rem';
+      const line = document.createElement('div');
+      line.className = 'term-line-warning';
+      line.textContent = `[${new Date().toISOString()}] Live model benchmark NOT_RUN_LIVE in browser UI. Run 'pnpm exec vitest run packages/agent-runtime/src/__tests__/evaluation-regression.test.ts' locally or invoke AgentEvaluationHarness.runEvaluation() against an authorized provider.`;
+      block.appendChild(line);
+      term.appendChild(block);
       term.scrollTop = term.scrollHeight;
     }
 
     function simulateLogin(p) {
-      alert(`[ShiVi Identity Service]\n\nAuthenticated via ${p}.\nTenant: Acme Corp\nRoles: [Admin, RevOps Operator, Auditor]`);
-      switchTab('workflows');
+      alert(`[ShiVi Identity Notice]\n\nSimulated ${p} login is disabled.\nConfigure OIDC_ISSUER, OIDC_AUDIENCE, and OIDC_PUBLIC_KEY_PEM on the backend and use /workspace.`);
     }
 
     function handleDirectLogin(e) {
       e.preventDefault();
-      alert('[ShiVi Identity Service]\n\nSession authenticated. Launching workspace...');
-      switchTab('workflows');
+      alert('[ShiVi Identity Notice]\n\nNo simulated login runs in connected mode. Authenticate through your configured OIDC identity provider and open /workspace.');
     }
 
     function rerunExecutiveAnalysis() {

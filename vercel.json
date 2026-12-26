@@ -3,9 +3,10 @@
   "framework": null,
   "buildCommand": "pnpm --filter @shivi/app-web run build",
   "outputDirectory": "public",
-  "cleanUrls": true,
+  "cleanUrls": false,
   "rewrites": [
     { "source": "/workspace", "destination": "/deal-workspace.html" },
+    { "source": "/workspace/", "destination": "/deal-workspace.html" },
     { "source": "/((?!api/|livez$|readyz$|health$|deal-workspace\\.html$|favicon\\.svg$|favicon\\.ico$|assets/).*)", "destination": "/index.html" }
   ]
 }

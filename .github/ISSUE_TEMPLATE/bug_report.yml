@@ -1,0 +1,29 @@
+name: Bug Report
+description: Report a reproducible bug, CI failure, or security/isolation defect
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Observed behavior vs expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps & command
+      placeholder: pnpm exec vitest run ...
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - P0 (Security / Data Loss / Outage)
+        - P1 (Correctness / CI Blocker)
+        - P2 (Medium Defect)
+        - P3 (Minor)
+    validations:
+      required: true
