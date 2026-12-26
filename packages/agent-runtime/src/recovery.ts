@@ -62,9 +62,9 @@ export class AgentRecoveryEngine {
       status = 'GOAL_DRIFT_CONTAINED';
     }
 
-    // 2. Recovery Action: Purge corrupted working memory if requested
+    // 2. Recovery Action: Purge corrupted working memory if requested (MUST await before logging MEMORY_PURGED)
     if (request.purgeWorkingMemory) {
-      AgentMemoryEngine.clearWorkingMemory(request.tenantId, request.agentId);
+      await AgentMemoryEngine.clearWorkingMemory(request.tenantId, request.agentId);
       status = 'MEMORY_PURGED';
     }
 

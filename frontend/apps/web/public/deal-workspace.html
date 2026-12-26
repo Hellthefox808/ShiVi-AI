@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ShiVi Control Plane — Deal Workspace</title>
+  <style>
+    :root {
+      --bg: #f5f6f8;
+      --surface: #ffffff;
+      --ink: #161b26;
+      --muted: #525d73;
+      --navy: #14213d;
+      --border: #d8dee8;
+      --amber: #92400e;
+      --amber-bg: #fef3c7;
+      --red: #b91c1c;
+      --red-bg: #fee2e2;
+      --ok: #166534;
+      --ok-bg: #dcfce7;
+      --focus: #2563eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    header :focus-visible { outline-color: #93c5fd; }
+    .skip { position: absolute; left: -9999px; }
+    .skip:focus { left: 8px; top: 8px; background: var(--navy); color: #fff; padding: 8px 12px; z-index: 10; }
+    header {
+      background: var(--navy);
+      color: #fff;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header h1 { font-size: 1rem; margin: 0; font-weight: 600; letter-spacing: 0.01em; }
+    nav { display: flex; flex-wrap: wrap; gap: 6px; }
+    nav button {
+      background: transparent;
+      color: #e2e8f0;
+      border: 1px solid rgba(255,255,255,0.22);
+      padding: 8px 12px;
+      min-height: 40px;
+      min-width: 44px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    nav button[aria-current="page"] { background: #fff; color: var(--navy); font-weight: 600; }
+    main { max-width: 1280px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .banner {
+      min-width: 0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 0.9rem;
+      overflow-wrap: anywhere;
+    }
+    .banner.warn { background: var(--amber-bg); color: var(--amber); border-color: #d97706; }
+    .banner.err { background: var(--red-bg); color: var(--red); border-color: #ef4444; }
+    .banner.ok { background: var(--ok-bg); color: var(--ok); border-color: #22c55e; }
+    .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+    @media (min-width: 960px) { .grid { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); } }
+    section.card {
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+    }
+    h2 { font-size: 1rem; margin: 0 0 12px; color: var(--navy); }
+    h3 { font-size: 0.95rem; margin: 20px 0 8px; color: var(--navy); }
+    .num { font-variant-numeric: tabular-nums; }
+    .table-wrap { overflow-x: auto; max-width: 100%; min-width: 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    button.btn {
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.btn.primary { background: var(--navy); color: #fff; border-color: var(--navy); }
+    button.btn.danger { background: var(--red); color: #fff; border-color: var(--red); }
+    button.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 4px; }
+    input[type="text"], input[type="range"] {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.9rem;
+    }
+    .row { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 12px; }
+    @media (min-width: 640px) { .row.two { grid-template-columns: 1fr 1fr; } }
+    .meta { color: var(--muted); font-size: 0.85rem; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+    .badge.amber { background: var(--amber-bg); color: var(--amber); }
+    .badge.ok { background: var(--ok-bg); color: var(--ok); }
+    .badge.red { background: var(--red-bg); color: var(--red); }
+    pre {
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      overflow-x: auto;
+      max-width: 100%;
+      font-size: 0.8rem;
+      margin: 8px 0 0;
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to workspace</a>
+  <header>
+    <h1>ShiVi Control Plane</h1>
+    <nav aria-label="Control planes">
+      <button type="button" data-plane="business" aria-current="page">Business</button>
+      <button type="button" data-plane="ai">AI</button>
+      <button type="button" data-plane="execution">Execution</button>
+      <button type="button" data-plane="governance">Security &amp; Governance</button>
+      <button type="button" data-plane="operations">Operations</button>
+    </nav>
+  </header>
+
+  <main id="main">
+    <div id="status-banner" class="banner warn" role="status" aria-live="polite">
+      Connected mode requires a configured API endpoint and Bearer token. No simulated completions will run on disconnect.
+    </div>
+    <p id="plane-summary" class="meta" style="margin: 0;">Active control plane: <strong id="plane-name">Business</strong> (ADR-001 view switcher; live data remains governed by server connection above).</p>
+
+    <section class="card" aria-labelledby="conn-heading">
+      <h2 id="conn-heading">API Connection (Explicit — No Silent Fallback)</h2>
+      <div class="row two">
+        <div>
+          <label for="api-base">API Base URL</label>
+          <input id="api-base" type="text" placeholder="Same origin (e.g., https://api.example.com)" autocomplete="off" />
+        </div>
+        <div>
+          <label for="run-id-input">Existing Run ID</label>
+          <input id="run-id-input" type="text" placeholder="run_..." autocomplete="off" />
+        </div>
+      </div>
+      <div class="actions">
+        <button id="load-run" class="btn primary" type="button">Load Run Snapshot</button>
+        <button id="check-health" class="btn" type="button">Check /readyz</button>
+      </div>
+      <p class="meta">Provide session credentials through your OIDC login flow; this page never embeds secrets or hardcoded localhost endpoints.</p>
+    </section>
+
+    <div class="grid">
+      <section class="card" aria-labelledby="queue-heading">
+        <h2 id="queue-heading">Needs Attention Queue</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th scope="col">Deal</th><th scope="col">Value</th><th scope="col">Risk</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>DEAL-101<br/><span class="meta">34d stalled</span></td>
+                <td class="num">$100,000</td>
+                <td><span class="badge amber">Waiting review</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="meta">Sample layout row only. Load a live Run ID above to inspect server-authoritative state.</p>
+      </section>
+
+      <section class="card" aria-labelledby="workspace-heading">
+        <h2 id="workspace-heading">Deal Review &amp; Approval Workspace</h2>
+        <div id="run-state" class="meta">No run loaded.</div>
+        <div class="table-wrap" style="margin-top: 10px;">
+          <table>
+            <thead>
+              <tr><th scope="col">Field</th><th scope="col">Before</th><th scope="col">Proposed After</th></tr>
+            </thead>
+            <tbody id="diff-body">
+              <tr><td>Stage</td><td id="diff-stage-before">—</td><td id="diff-stage-after">—</td></tr>
+              <tr><td>Probability</td><td id="diff-prob-before" class="num">—</td><td id="diff-prob-after" class="num">—</td></tr>
+              <tr><td>Task</td><td>None</td><td id="diff-task-after">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div style="margin-top: 12px;">
+          <label for="decision-reason">Decision Reason (optional, recorded in evidence ledger)</label>
+          <input id="decision-reason" type="text" placeholder="e.g., Procurement objection verified against call excerpt" autocomplete="off" />
+        </div>
+        <div class="actions">
+          <button id="approve-btn" class="btn primary" type="button" disabled>Approve Proposal</button>
+          <button id="reject-btn" class="btn danger" type="button" disabled>Reject (0 CRM writes)</button>
+          <button id="cancel-btn" class="btn" type="button" disabled>Cancel</button>
+        </div>
+        <p class="meta">Keyboard shortcuts when unlocked: Alt+A (approve), Alt+R (reject), Alt+C (cancel). Every action posts directly to the server with the proposal hash.</p>
+
+        <h3>Evidence Drawer &amp; Why This Changed</h3>
+        <pre id="evidence-out">Awaiting verified server evidence payload.</pre>
+
+        <h3>Forecast Simulator (Read-Only, Non-Mutating)</h3>
+        <label for="sim-prob">Simulated Win Probability: <strong id="sim-prob-label" class="num">40%</strong></label>
+        <input id="sim-prob" type="range" min="0" max="100" value="40" />
+        <p class="num">Weighted pipeline preview ($100,000 base): <strong id="sim-weighted">$40,000</strong> · Booked revenue: <strong>$0</strong></p>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const banner = document.getElementById('status-banner');
+    const apiBaseInput = document.getElementById('api-base');
+    const runIdInput = document.getElementById('run-id-input');
+    const runStateEl = document.getElementById('run-state');
+    const evidenceOut = document.getElementById('evidence-out');
+    const decisionReasonInput = document.getElementById('decision-reason');
+    const approveBtn = document.getElementById('approve-btn');
+    const rejectBtn = document.getElementById('reject-btn');
+    const cancelBtn = document.getElementById('cancel-btn');
+    const simProb = document.getElementById('sim-prob');
+    const simProbLabel = document.getElementById('sim-prob-label');
+    const simWeighted = document.getElementById('sim-weighted');
+
+    let currentRun = null;
+    let decisionInFlight = false;
+
+    function setBanner(kind, message) {
+      banner.className = 'banner ' + kind;
+      banner.textContent = message;
+    }
+
+    function base() {
+      return (apiBaseInput.value || window.location.origin).replace(/\/$/, '');
+    }
+
+    function setDecisionButtons(allowedActions) {
+      const actions = Array.isArray(allowedActions) ? allowedActions : [];
+      approveBtn.disabled = decisionInFlight || !actions.includes('APPROVE');
+      rejectBtn.disabled = decisionInFlight || !actions.includes('REJECT');
+      cancelBtn.disabled = decisionInFlight || !actions.includes('CANCEL');
+    }
+
+    async function parseResponseBody(res) {
+      const text = await res.text();
+      if (!text) return {};
+      try {
+        return JSON.parse(text);
+      } catch {
+        return { message: text };
+      }
+    }
+
+    async function loadRunSnapshot(runId) {
+      const res = await fetch(base() + '/api/v1/runs/' + encodeURIComponent(runId), { credentials: 'include' });
+      const body = await parseResponseBody(res);
+      if (!res.ok) {
+        currentRun = null;
+        setDecisionButtons([]);
+        setBanner('err', 'HTTP ' + res.status + ' (' + (body.error || 'ERROR') + '): ' + (body.message || 'Denied'));
+        return;
+      }
+      currentRun = body;
+      const diff = body.approval?.proposedDiff || {};
+      runStateEl.textContent = 'Run ' + body.run.runId + ' · Status: ' + body.run.status + ' · Policy: ' + body.run.policyVersion;
+      document.getElementById('diff-stage-before').textContent = diff.fromStage || '—';
+      document.getElementById('diff-stage-after').textContent = diff.toStage || '—';
+      document.getElementById('diff-prob-before').textContent = diff.fromProbabilityBps !== undefined ? (diff.fromProbabilityBps / 100) + '%' : '—';
+      document.getElementById('diff-prob-after').textContent = diff.toProbabilityBps !== undefined ? (diff.toProbabilityBps / 100) + '%' : '—';
+      document.getElementById('diff-task-after').textContent = diff.taskTitle || '—';
+      setDecisionButtons(body.allowedActions);
+      evidenceOut.textContent = JSON.stringify({ approval: body.approval, receipts: body.receipts, projection: body.projection }, null, 2);
+      setBanner('ok', 'Loaded server snapshot for ' + runId + '.');
+    }
+
+    async function submitDecision(decision) {
+      if (decisionInFlight) return;
+      const approval = currentRun?.approval;
+      const runId = currentRun?.run?.runId;
+      if (!approval?.approvalId || !approval?.proposalHash || !runId) {
+        setBanner('warn', 'No active proposal loaded. Load a server Run ID before recording a decision.');
+        return;
+      }
+      decisionInFlight = true;
+      setDecisionButtons([]);
+      try {
+        const reason = decisionReasonInput.value.trim() || undefined;
+        const res = await fetch(base() + '/api/v1/approvals/' + encodeURIComponent(approval.approvalId) + '/decisions', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ decision, proposalHash: approval.proposalHash, reason }),
+        });
+        const body = await parseResponseBody(res);
+        if (!res.ok) {
+          setBanner('err', 'Decision ' + decision + ' rejected HTTP ' + res.status + ' (' + (body.error || 'ERROR') + '): ' + (body.message || 'Denied'));
+          return;
+        }
+        decisionReasonInput.value = '';
+        await loadRunSnapshot(runId);
+        setBanner('ok', 'Recorded decision ' + decision + ' on approval ' + approval.approvalId + '.');
+      } catch (err) {
+        setBanner('err', 'Decision request failed (no simulated write): ' + err.message);
+      } finally {
+        decisionInFlight = false;
+        setDecisionButtons(currentRun?.allowedActions);
+      }
+    }
+
+    approveBtn.addEventListener('click', () => submitDecision('APPROVE'));
+    rejectBtn.addEventListener('click', () => submitDecision('REJECT'));
+    cancelBtn.addEventListener('click', () => submitDecision('CANCEL'));
+
+    document.addEventListener('keydown', (evt) => {
+      if (!evt.altKey || decisionInFlight) return;
+      const k = evt.key.toLowerCase();
+      if (k === 'a' && !approveBtn.disabled) { evt.preventDefault(); submitDecision('APPROVE'); }
+      else if (k === 'r' && !rejectBtn.disabled) { evt.preventDefault(); submitDecision('REJECT'); }
+      else if (k === 'c' && !cancelBtn.disabled) { evt.preventDefault(); submitDecision('CANCEL'); }
+    });
+
+    const planeNameEl = document.getElementById('plane-name');
+    document.querySelectorAll('nav button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('nav button').forEach((b) => b.removeAttribute('aria-current'));
+        btn.setAttribute('aria-current', 'page');
+        planeNameEl.textContent = btn.textContent;
+      });
+    });
+
+    simProb.addEventListener('input', () => {
+      const pct = Number(simProb.value);
+      simProbLabel.textContent = pct + '%';
+      simWeighted.textContent = '$' + (pct * 1000).toLocaleString('en-US');
+    });
+
+    document.getElementById('check-health').addEventListener('click', async () => {
+      try {
+        const res = await fetch(base() + '/readyz');
+        const body = await res.json();
+        setBanner(res.ok ? 'ok' : 'warn', 'Readiness HTTP ' + res.status + ': ' + JSON.stringify(body));
+      } catch (err) {
+        setBanner('err', 'API unreachable (no simulated fallback): ' + err.message);
+      }
+    });
+
+    document.getElementById('load-run').addEventListener('click', async () => {
+      const runId = runIdInput.value.trim();
+      if (!runId) {
+        setBanner('warn', 'Enter a Run ID to load from the server.');
+        return;
+      }
+      try {
+        await loadRunSnapshot(runId);
+      } catch (err) {
+        currentRun = null;
+        setDecisionButtons([]);
+        setBanner('err', 'Network interruption (no simulated completion): ' + err.message);
+      }
+    });
+  </script>
+</body>
+</html>

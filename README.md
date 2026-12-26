@@ -10,21 +10,20 @@
 </p>
 
 <p align="center">
-  <a href="#"><img src="https://img.shields.io/badge/Vitest-471%20Passed-success?style=for-the-badge&logo=vitest" alt="Tests"/></a>
-  <a href="#"><img src="https://img.shields.io/badge/Suites-167%20Passed-success?style=for-the-badge&logo=vitest" alt="Suites"/></a>
-  <a href="#"><img src="https://img.shields.io/badge/TypeScript-5.5.4%20(0%20Errors)-blue?style=for-the-badge&logo=typescript" alt="TypeScript"/></a>
+  <a href="#"><img src="https://img.shields.io/badge/Vitest-653%2F653%20Passed%20(Local)-success?style=for-the-badge&logo=vitest" alt="Tests"/></a>
+  <a href="#"><img src="https://img.shields.io/badge/Suites-182%2F182%20Passed%20(Local)-success?style=for-the-badge&logo=vitest" alt="Suites"/></a>
+  <a href="#"><img src="https://img.shields.io/badge/TypeScript-5.9.3%20(165%2F165%20Typecheck%20Clean)-blue?style=for-the-badge&logo=typescript" alt="TypeScript"/></a>
   <a href="#"><img src="https://img.shields.io/badge/Node.js-%E2%89%A518-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node"/></a>
-  <a href="#"><img src="https://img.shields.io/badge/pnpm-Monorepo-F69220?style=for-the-badge&logo=pnpm&logoColor=white" alt="pnpm"/></a>
+  <a href="#"><img src="https://img.shields.io/badge/pnpm-9.15.9%20Monorepo-F69220?style=for-the-badge&logo=pnpm&logoColor=white" alt="pnpm"/></a>
   <a href="#"><img src="https://img.shields.io/badge/License-Proprietary-red?style=for-the-badge" alt="License"/></a>
 </p>
 
 <p align="center">
-  <a href="#"><img src="https://img.shields.io/badge/Edge%20Readiness-100%25-brightgreen?style=flat-square" alt="Edge Readiness"/></a>
-  <a href="#"><img src="https://img.shields.io/badge/Red--Team%20Containment-100%25-success?style=flat-square" alt="Red-Team"/></a>
-  <a href="#"><img src="https://img.shields.io/badge/Specialized%20Agents-38%20Core%20Agents-6366f1?style=flat-square" alt="Agents"/></a>
-  <a href="#"><img src="https://img.shields.io/badge/Live%20Scenarios-5%20Workflows-00f2fe?style=flat-square" alt="Scenarios"/></a>
-  <a href="#"><img src="https://img.shields.io/badge/Microservices-27%20Services-6366f1?style=flat-square" alt="Microservices"/></a>
-  <a href="#"><img src="https://img.shields.io/badge/Domains-100%20Systems-8b5cf6?style=flat-square" alt="Domains"/></a>
+  <a href="#"><img src="https://img.shields.io/badge/Status-Active%20Local%20Prototype-orange?style=flat-square" alt="Status"/></a>
+  <a href="#"><img src="https://img.shields.io/badge/Specialized%20Agents-38%20Definitions-6366f1?style=flat-square" alt="Agents"/></a>
+  <a href="#"><img src="https://img.shields.io/badge/Workflows-5%20RevOps%20Scenarios-00f2fe?style=flat-square" alt="Scenarios"/></a>
+  <a href="#"><img src="https://img.shields.io/badge/Services-27%20Packages-6366f1?style=flat-square" alt="Services"/></a>
+  <a href="#"><img src="https://img.shields.io/badge/Domains-100%20Packages-8b5cf6?style=flat-square" alt="Domains"/></a>
   <a href="#"><img src="https://img.shields.io/badge/PostgreSQL-pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL"/></a>
   <a href="#"><img src="https://img.shields.io/badge/Redis-7--Alpine-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis"/></a>
 </p>
@@ -140,8 +139,10 @@ ShiVi includes 5 real, end-to-end executable RevOps demonstration workflows (acc
 The ShiVi Agent Evaluation Platform enforces strict quality, safety, and performance promotion gates:
 
 ```
-[DRAFT] --> [EVALUATING] --> [SECURITY_REVIEW] --> [STAGING] --> [CANARY] --> [PRODUCTION]
+[DRAFT] --> [EVALUATING] --> [SECURITY_REVIEW] --> [STAGING] --> [CANARY] --> [ACTIVE (label: PRODUCTION)]
 ```
+
+*(Internal `AgentState` uses `ACTIVE`; `EXTERNAL_STAGE_LABELS.ACTIVE` explicitly maps it to `PRODUCTION`. Promotion requires an injected `EvaluationRunner`, zero critical policy failures, complete mandatory suites, version-bound evidence, and an independent `reviewerId`.)*
 
 - **Evaluation Test Categories**:
   - **Golden Standard Suites**: Deterministic business task completion accuracy.
@@ -168,17 +169,20 @@ The control plane is served at `public/index.html` with zero-dependency native J
 
 ## 📊 Verification, Tests & Metrics
 
-ShiVi is rigorously tested across the entire monorepo:
+Unit tests (`Vitest`) and AI evaluation benchmarks (`AgentEvaluationHarness.runEvaluation`) are tracked separately. Unverified readiness/containment percentages have been removed.
 
 ```bash
 # Run all Vitest suites
-npx vitest run
-# Output: 167 test files passed | 471 tests passed (100% pass rate)
+pnpm exec vitest run
 
-# Verify TypeScript compilation across all 166 configurations
-node -e "..."
-# Output: Checking 166 tsconfig.json files... Finished typecheck. Errors: 0
+# Run Phase 1 evaluation & release-gate regression (E01–E07)
+pnpm exec vitest run packages/agent-runtime/src/__tests__/evaluation-regression.test.ts
+
+# Typecheck & build core runtime packages
+pnpm --filter @shivi/contracts --filter @shivi/kernel --filter @shivi/database --filter @shivi/ai-sdk --filter @shivi/agent-runtime --filter @shivi/app-kernel-api run build
 ```
+
+> Note: `index.html` and `public/index.html` are currently identical standalone prototypes (`vercel.json` serves `/index.html`). Live PostgreSQL/Redis persistence, OIDC authentication, and full 166-package CI gating remain active upgrade items tracked in `.shivi-handoff.md`.
 
 ---
 

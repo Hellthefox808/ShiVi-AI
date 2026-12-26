@@ -1,6 +1,52 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ModelRouter, ModelCostTracker, VectorRetrievalEngine, VectorDocumentChunk } from '../index.js';
 import { TenancyContext } from '@shivi/kernel';
+
+interface StoredVector {
+  embeddingId: string;
+  tenantId: string;
+  documentId: string;
+  classification: string;
+  allowedRoles: string[];
+  content: string;
+  vector: number[];
+}
+
+const mockVectors: StoredVector[] = [];
+
+vi.mock('@shivi/database', () => ({
+  PostgresPoolAdapter: {
+    insertVector: async (
+      embeddingId: string,
+      tenantId: string,
+      documentId: string,
+      classification: string,
+      allowedRoles: string[],
+      content: string,
+      vector: number[]
+    ) => {
+      mockVectors.push({ embeddingId, tenantId, documentId, classification, allowedRoles, content, vector });
+    },
+    searchVectors: async (tenantId: string, queryVector: number[], userRoles: string[], topK: number = 5) => {
+      return mockVectors
+        .filter((v) => v.tenantId === tenantId && v.allowedRoles.some((r) => userRoles.includes(r)))
+        .map((v) => ({
+          embeddingId: v.embeddingId,
+          tenantId: v.tenantId,
+          documentId: v.documentId,
+          classification: v.classification,
+          allowedRoles: v.allowedRoles,
+          content: v.content,
+          similarityScore: Number(VectorRetrievalEngine.calculateCosineSimilarity(queryVector, v.vector).toFixed(4)),
+        }))
+        .sort((a, b) => b.similarityScore - a.similarityScore)
+        .slice(0, topK);
+    },
+    resetVectorStorage: async () => {
+      mockVectors.length = 0;
+    },
+  },
+}));
 
 describe('ShiVi AI SDK & AI Gateway Suite', () => {
   const sampleTenant: TenancyContext = {
@@ -95,7 +141,8 @@ describe('ShiVi AI SDK & AI Gateway Suite', () => {
       expect(simOrtho).toBe(0);
     });
 
-    it('should retrieve authorized document chunks and filter out unauthorized roles or tenant IDs', () => {
+    it('should retrieve authorized document chunks and filter out unauthorized roles or tenant IDs', async () => {
+      mockVectors.length = 0;
       VectorRetrievalEngine.resetIndex();
       const chunk1: VectorDocumentChunk = {
         documentId: 'doc-01',
@@ -119,11 +166,11 @@ describe('ShiVi AI SDK & AI Gateway Suite', () => {
         allowedRoles: ['executive-only'],
       };
 
-      VectorRetrievalEngine.indexDocument(chunk1);
-      VectorRetrievalEngine.indexDocument(chunkUnauthorizedTenant);
-      VectorRetrievalEngine.indexDocument(chunkUnauthorizedRole);
+      await VectorRetrievalEngine.indexDocument(chunk1);
+      await VectorRetrievalEngine.indexDocument(chunkUnauthorizedTenant);
+      await VectorRetrievalEngine.indexDocument(chunkUnauthorizedRole);
 
-      const results = VectorRetrievalEngine.queryVectorIndex(sampleTenant, ['sales'], [0.1, 0.2, 0.3]);
+      const results = await VectorRetrievalEngine.queryVectorIndex(sampleTenant, ['sales'], [0.1, 0.2, 0.3]);
       expect(results.length).toBe(1);
       expect(results[0].chunkId).toBe('chk-01');
       expect(results[0].similarityScore).toBeGreaterThan(0.9);

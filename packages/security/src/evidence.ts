@@ -1,6 +1,8 @@
 /**
  * ShiVi X100+ Security — Cryptographic Evidence Ledger
- * Standard: SAD v2.0 §29, TDA v1.1 §79, FTL-KER-008
+ * Canonical sorted-key JSON encoding ensures deterministic SHA-256 hash chaining.
+ * Note: In-process array retained for unit compatibility; durable PostgreSQL storage
+ * lives in `packages/database/migrations/0001_enterprise_core.sql` (`evidence_ledger`).
  */
 
 import * as crypto from 'node:crypto';
@@ -17,12 +19,26 @@ export interface EvidenceRecord {
   hash: string;
 }
 
+/**
+ * Deterministic canonical JSON encoder (sorted object keys recursively).
+ */
+export function canonicalJsonStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJsonStringify(item)).join(',')}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJsonStringify(v)}`).join(',')}}`;
+}
+
 export class EvidenceLedger {
   private static ledger: EvidenceRecord[] = [];
   private static GENESIS_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
 
   /**
-   * Calculate SHA-256 hash for evidence record
+   * Calculate SHA-256 hash using canonical sorted-key payload encoding
    */
   public static calculateHash(
     recordId: string,
@@ -34,7 +50,7 @@ export class EvidenceLedger {
     timestamp: number,
     previousHash: string
   ): string {
-    const dataToHash = `${recordId}|${tenantId}|${principalId}|${action}|${riskLevel}|${JSON.stringify(payload)}|${timestamp}|${previousHash}`;
+    const dataToHash = `${recordId}|${tenantId}|${principalId}|${action}|${riskLevel}|${canonicalJsonStringify(payload)}|${timestamp}|${previousHash}`;
     return crypto.createHash('sha256').update(dataToHash).digest('hex');
   }
 
@@ -91,7 +107,7 @@ export class EvidenceLedger {
 
       const expectedPrevHash = previous ? previous.hash : this.GENESIS_HASH;
       if (current.previousHash !== expectedPrevHash) {
-        return false; // Broken link in hash chain
+        return false;
       }
 
       const recalculatedHash = this.calculateHash(
@@ -106,7 +122,7 @@ export class EvidenceLedger {
       );
 
       if (current.hash !== recalculatedHash) {
-        return false; // Tampered content
+        return false;
       }
     }
     return true;

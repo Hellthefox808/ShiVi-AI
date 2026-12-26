@@ -1,19 +1,28 @@
-name: ShiVi X100+ Enterprise CI/CD Pipeline
+name: ShiVi Enterprise CI/CD Pipeline
 
 on:
   push:
-    branches: [ main, master, develop ]
+    branches: [ main, master, develop, 'enterprise/**' ]
   pull_request:
     branches: [ main, master ]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build-and-test:
-    name: Build, Typecheck, Test & Security Verification
+  verify:
+    name: Typecheck, Build, Parity, Capacity & Unit/Integration Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     strategy:
       matrix:
-        node-version: [20.x]
+        # Node.js 24 LTS (replaces EOL Node.js 20)
+        node-version: [24.x]
 
     steps:
       - name: Checkout Source Code
@@ -25,15 +34,14 @@ jobs:
           node-version: ${{ matrix.node-version }}
 
       - name: Install pnpm Package Manager
-        uses: pnpm/action-setup@v3
+        uses: pnpm/action-setup@v4
         with:
-          version: 9.7.0
+          version: 9.15.9
 
       - name: Get pnpm Store Directory
         id: pnpm-cache
         shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_OUTPUT
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
 
       - name: Cache pnpm Dependencies
         uses: actions/cache@v4
@@ -43,17 +51,88 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pnpm-store-
 
+      - name: Install Dependencies (Strict Frozen Lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify Frontend Entry Parity & Vercel Routing Safety
+        run: pnpm --filter @shivi/app-web run check:entry
+
+      - name: Verify Offline Capacity Model Arithmetic
+        run: |
+          if [ -f .agents/skills/shivi-enterprise/scripts/check.mjs ]; then
+            node .agents/skills/shivi-enterprise/scripts/check.mjs
+          fi
+
+      - name: Run Typecheck Across All Workspace Packages
+        run: pnpm --recursive --workspace-concurrency=4 run typecheck
+
+      - name: Build All Workspace Packages
+        run: pnpm --recursive --workspace-concurrency=4 run build
+
+      - name: Execute Full Vitest Suite
+        run: pnpm exec vitest run
+
+      - name: Dependency Security Audit (Report Only)
+        continue-on-error: true
+        run: pnpm audit --prod --audit-level=high
+
+  container-and-rls:
+    name: Container Build & Ephemeral PostgreSQL 16 + pgvector RLS Check
+    runs-on: ubuntu-latest
+    needs: verify
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: shivi_owner
+          POSTGRES_PASSWORD: shivi_ci_disposable_pw
+          POSTGRES_DB: shivi_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U shivi_owner -d shivi_ci_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+
+      - name: Install pnpm Package Manager
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
       - name: Install Dependencies
-        run: pnpm install --frozen-lockfile || pnpm install
+        run: pnpm install --frozen-lockfile
 
-      - name: Run Typecheck Across All Monorepo Packages
-        run: pnpm --recursive run typecheck
+      - name: Build Database Package
+        run: pnpm --filter @shivi/database run build
 
-      - name: Build All Monorepo Workspace Packages
-        run: pnpm --recursive run build
+      - name: Run Enterprise Migrations & Live RLS Isolation Verification
+        env:
+          DATABASE_URL: postgres://shivi_owner:shivi_ci_disposable_pw@127.0.0.1:5432/shivi_ci_test
+          REDIS_URL: redis://127.0.0.1:6379/0
+        run: |
+          pnpm --filter @shivi/database run migrate
+          pnpm --filter @shivi/database run verify:rls
 
-      - name: Execute Vitest Unit & Integration Test Suite
-        run: npx vitest run
-
-      - name: Verify Docker Container Build
+      - name: Verify Production Docker Image Build
         run: docker build -t shivi-kernel-api:ci .

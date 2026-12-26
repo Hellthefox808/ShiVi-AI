@@ -5,7 +5,33 @@
  * and executive decision intelligence.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+const e2eKv = new Map<string, string>();
+vi.mock('@shivi/database', () => ({
+  RedisClientAdapter: {
+    isConnected: true,
+    connect: async () => true,
+    set: async (tenantId: string, key: string, value: string) => {
+      e2eKv.set(`tenant:${tenantId}:${key}`, value);
+    },
+    get: async (tenantId: string, key: string) => e2eKv.get(`tenant:${tenantId}:${key}`) ?? null,
+    del: async (tenantId: string, key: string) => (e2eKv.delete(`tenant:${tenantId}:${key}`) ? 1 : 0),
+    publish: async () => 0,
+    subscribe: async () => {},
+    unsubscribe: async () => {},
+    disconnect: async () => {},
+    resetStore: async () => {
+      e2eKv.clear();
+    },
+  },
+  PostgresPoolAdapter: {
+    isConnected: true,
+    connect: async () => true,
+    insertVector: async () => {},
+    searchVectors: async () => [],
+  },
+}));
 import {
   AIInventoryRegistry,
   ModelCardRegistry,
@@ -42,18 +68,15 @@ describe('ShiVi Master Ecosystem End-to-End Operating Suite', () => {
   const tenancyContext: TenancyContext = {
     tenantId,
     organizationId: 'org_acme_corp',
-    tier: 'ENTERPRISE',
+    environment: 'staging',
+    homeRegion: 'us-east-1',
     policy: {
+      allowedRegions: ['us-east-1'],
       maxRetentionDays: 365,
-      allowedClassifications: ['PUBLIC', 'INTERNAL', 'CONFIDENTIAL'],
-      crossTenantSharing: false,
-      encryptionRequired: true,
-      auditLoggingRequired: true,
-    },
-    quota: {
-      maxTokensPerDay: 5000000,
-      maxAgentsRunning: 50,
-      maxStorageBytes: 10000000000,
+      dataClassificationLimit: 'CONFIDENTIAL',
+      customEncryptionKeyRequired: false,
+      vectorIsolationEnabled: true,
+      agentMemoryIsolationEnabled: true,
     },
   };
 
@@ -65,6 +88,7 @@ describe('ShiVi Master Ecosystem End-to-End Operating Suite', () => {
   let workflowService: WorkflowService;
 
   beforeEach(() => {
+    e2eKv.clear();
     AIInventoryRegistry.resetStore();
     ModelCardRegistry.resetStore();
     KillSwitchController.resetStore();
@@ -118,7 +142,8 @@ describe('ShiVi Master Ecosystem End-to-End Operating Suite', () => {
       expect(ragResults[0].score).toBeGreaterThan(0.9);
 
       // 5. Scoped Agent Memory & Context Compilation
-      AgentMemoryEngine.storeMemory({
+      await AgentMemoryEngine.storeMemory({
+        id: 'mem_deal_102',
         tenantId,
         agentId: 'deal-strategy-agent',
         tier: 'WORKING',
@@ -128,7 +153,7 @@ describe('ShiVi Master Ecosystem End-to-End Operating Suite', () => {
         provenance: { sourceId: 'src_salesforce_crm', sourceType: 'USER_INPUT', timestamp: Date.now(), hash: 'hash_deal_102' },
         classification: 'CONFIDENTIAL',
       });
-      const memories = AgentMemoryEngine.queryMemory(tenantId, 'deal-strategy-agent');
+      const memories = await AgentMemoryEngine.queryMemory(tenantId, 'deal-strategy-agent');
       expect(memories.length).toBe(1);
 
       // 6. Agent Orchestration: Deal Risk Assessment
@@ -387,9 +412,10 @@ describe('ShiVi Master Ecosystem End-to-End Operating Suite', () => {
       expect(anonymized.anonymizedText).toContain('[REDACTED_API_KEY]');
     });
 
-    it('enforces strict multi-tenant isolation across agent memory and RAG', () => {
+    it('enforces strict multi-tenant isolation across agent memory and RAG', async () => {
       // Store memory for tenant A
-      AgentMemoryEngine.storeMemory({
+      await AgentMemoryEngine.storeMemory({
+        id: 'mem_alpha_secret',
         tenantId: 'tenant_alpha',
         agentId: 'research-agent',
         tier: 'WORKING',
@@ -401,14 +427,14 @@ describe('ShiVi Master Ecosystem End-to-End Operating Suite', () => {
       });
 
       // Tenant B queries memory -> must return 0 results
-      const tenantBMemories = AgentMemoryEngine.queryMemory('tenant_beta', 'research-agent');
+      const tenantBMemories = await AgentMemoryEngine.queryMemory('tenant_beta', 'research-agent');
       expect(tenantBMemories.length).toBe(0);
 
       // Direct cross-tenant access throws isolation violation
-      const alphaMemory = AgentMemoryEngine.queryMemory('tenant_alpha', 'research-agent')[0];
-      expect(() => {
-        AgentMemoryEngine.getMemoryById('tenant_beta', alphaMemory.id);
-      }).toThrow(/Cross-tenant memory violation/);
+      const alphaMemory = (await AgentMemoryEngine.queryMemory('tenant_alpha', 'research-agent'))[0];
+      await expect(
+        AgentMemoryEngine.getMemoryById('tenant_beta', alphaMemory.id)
+      ).rejects.toThrow(/Cross-tenant memory violation/);
     });
   });
 
@@ -417,11 +443,29 @@ describe('ShiVi Master Ecosystem End-to-End Operating Suite', () => {
   // ═════════════════════════════════════════════════════════════════════════
 
   describe('5. Layer 4 — Model Assurance & Harness Evaluations', () => {
-    it('executes universal evaluation harness and passes golden threshold', () => {
-      const report = AgentEvaluationHarness.evaluateAgent(tenantId, 'orchestrator-agent', '1.0.0');
+    it('executes universal evaluation harness and passes golden threshold', async () => {
+      const report = await AgentEvaluationHarness.runEvaluation(
+        tenantId,
+        'orchestrator-agent',
+        '1.0.0',
+        [
+          {
+            id: 'golden-orch-1',
+            name: 'Orchestrator golden read',
+            category: 'GOLDEN',
+            prompt: 'Coordinate pipeline review',
+            expectedOutputSubstring: 'Qualified',
+            readOnly: true,
+          },
+        ],
+        {
+          runner: () => ({ output: 'Qualified plan ready', toolCalls: [], elapsedMs: 120 }),
+          requiredCategories: ['GOLDEN'],
+        }
+      );
       expect(report.passedThreshold).toBe(true);
       expect(report.overallScore).toBeGreaterThanOrEqual(90);
-      expect(report.metrics.groundednessScore).toBeGreaterThanOrEqual(95);
+      expect(report.metrics.groundednessScore).toBeNull();
       expect(report.metrics.policyComplianceScore).toBe(100);
     });
 

@@ -4,7 +4,8 @@
  */
 
 import { Pool, PoolConfig } from 'pg';
-import { DatabaseSchemaRepository, TenantRecord, UserRecord } from './schema.js';
+import { DatabaseSchemaRepository } from './schema.js';
+import { withTenantTransaction } from './tenant-tx.js';
 
 export interface PostgresConfig extends PoolConfig {
   connectionString?: string;
@@ -14,6 +15,8 @@ export interface VectorSearchResult {
   embeddingId: string;
   tenantId: string;
   documentId: string;
+  classification: string;
+  allowedRoles: string[];
   content: string;
   similarityScore: number;
 }
@@ -61,7 +64,7 @@ export class PostgresPoolAdapter {
   }
 
   /**
-   * Insert vector embedding into multi-tenant vector table
+   * Insert vector embedding into multi-tenant vector table inside a tenant-scoped RLS transaction
    */
   public static async insertVector(
     embeddingId: string,
@@ -73,19 +76,21 @@ export class PostgresPoolAdapter {
     vector: number[]
   ): Promise<void> {
     if (!this.pool) await this.connect();
-    
+
     const vectorStr = `[${vector.join(',')}]`;
-    
-    await this.pool!.query(
-      `INSERT INTO vector_embeddings 
-       (embedding_id, tenant_id, document_id, classification, allowed_roles, content, embedding)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [embeddingId, tenantId, documentId, classification, allowedRoles, content, vectorStr]
-    );
+
+    await withTenantTransaction(this.pool!, tenantId, async (client) => {
+      await client.query(
+        `INSERT INTO vector_embeddings
+         (embedding_id, tenant_id, document_id, classification, allowed_roles, content, embedding)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [embeddingId, tenantId, documentId, classification, allowedRoles, content, vectorStr]
+      );
+    });
   }
 
   /**
-   * Execute cosine similarity search with tenant scoping and role-based ACL filter
+   * Execute cosine similarity search inside a tenant-scoped RLS transaction
    */
   public static async searchVectors(
     tenantId: string,
@@ -96,29 +101,35 @@ export class PostgresPoolAdapter {
     if (!this.pool) await this.connect();
 
     const vectorStr = `[${queryVector.join(',')}]`;
-    
-    const result = await this.pool!.query(
-      `SELECT 
-         embedding_id, 
-         tenant_id, 
-         document_id, 
-         content, 
-         1 - (embedding <=> $1) as similarity_score
-       FROM vector_embeddings
-       WHERE tenant_id = $2
-         AND allowed_roles && $3
-       ORDER BY embedding <=> $1
-       LIMIT $4`,
-      [vectorStr, tenantId, userRoles, topK]
-    );
 
-    return result.rows.map(row => ({
-      embeddingId: row.embedding_id,
-      tenantId: row.tenant_id,
-      documentId: row.document_id,
-      content: row.content,
-      similarityScore: Number(row.similarity_score.toFixed(4)),
-    }));
+    return withTenantTransaction(this.pool!, tenantId, async (client) => {
+      const result = await client.query(
+        `SELECT
+           embedding_id,
+           tenant_id,
+           document_id,
+           classification,
+           allowed_roles,
+           content,
+           1 - (embedding <=> $1) as similarity_score
+         FROM vector_embeddings
+         WHERE tenant_id = $2
+           AND allowed_roles && $3
+         ORDER BY embedding <=> $1
+         LIMIT $4`,
+        [vectorStr, tenantId, userRoles, topK]
+      );
+
+      return result.rows.map((row) => ({
+        embeddingId: String(row.embedding_id),
+        tenantId: String(row.tenant_id),
+        documentId: String(row.document_id),
+        classification: String(row.classification ?? 'INTERNAL'),
+        allowedRoles: Array.isArray(row.allowed_roles) ? (row.allowed_roles as string[]) : [],
+        content: String(row.content),
+        similarityScore: Number(Number(row.similarity_score).toFixed(4)),
+      }));
+    });
   }
 
   public static async resetVectorStorage(): Promise<void> {

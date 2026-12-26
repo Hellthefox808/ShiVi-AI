@@ -26,6 +26,8 @@ export const SSEEventPayloadSchema = z.object({
     'EVIDENCE_GENERATED',
     'STATE_CHANGED',
     'RECOVERY_TRIGGERED',
+    'TASK_COMPLETED',
+    'TASK_FAILED',
   ]),
   tenantId: z.string(),
   sessionId: z.string(),

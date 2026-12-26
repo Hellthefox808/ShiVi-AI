@@ -32,12 +32,50 @@ export class ModelCostTracker {
 
   private static usageLedger: UsageRecord[] = [];
   private static tenantBudgetsUSD = new Map<string, number>();
+  private static activeReservations = new Map<string, { tenantId: string; amountUSD: number }>();
 
   /**
    * Set monthly budget limit for a tenant
    */
   public static setTenantBudget(tenantId: string, budgetUSD: number): void {
     this.tenantBudgetsUSD.set(tenantId, budgetUSD);
+  }
+
+  /**
+   * Reserve estimated budget before dispatching a model call.
+   * Throws immediately when total committed + reserved spend would exceed tenant cap.
+   */
+  public static reserveBudget(reservationId: string, tenantId: string, estimatedUSD: number): void {
+    if (!Number.isFinite(estimatedUSD) || estimatedUSD < 0) {
+      throw new Error(`Budget reservation rejected: invalid estimatedUSD (${estimatedUSD}).`);
+    }
+    if (this.activeReservations.has(reservationId)) {
+      throw new Error(`Budget reservation rejected: reservation '${reservationId}' is already active.`);
+    }
+    const budget = this.tenantBudgetsUSD.get(tenantId);
+    const reserved = this.getTenantReservedSpend(tenantId);
+    const spent = this.getTenantTotalSpend(tenantId);
+    if (budget !== undefined && spent + reserved + estimatedUSD > budget) {
+      throw new Error(
+        `Budget reservation rejected for tenant '${tenantId}': limit $${budget} USD, spent $${spent.toFixed(4)}, reserved $${reserved.toFixed(4)}, requested $${estimatedUSD.toFixed(4)}.`
+      );
+    }
+    this.activeReservations.set(reservationId, { tenantId, amountUSD: estimatedUSD });
+  }
+
+  /**
+   * Release a pre-dispatch budget reservation after settlement or failure.
+   */
+  public static releaseReservation(reservationId: string): void {
+    this.activeReservations.delete(reservationId);
+  }
+
+  public static getTenantReservedSpend(tenantId: string): number {
+    let sum = 0;
+    for (const r of this.activeReservations.values()) {
+      if (r.tenantId === tenantId) sum += r.amountUSD;
+    }
+    return sum;
   }
 
   /**
@@ -106,5 +144,6 @@ export class ModelCostTracker {
   public static resetLedger(): void {
     this.usageLedger = [];
     this.tenantBudgetsUSD.clear();
+    this.activeReservations.clear();
   }
 }

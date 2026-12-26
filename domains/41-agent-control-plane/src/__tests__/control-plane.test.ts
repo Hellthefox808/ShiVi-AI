@@ -20,11 +20,12 @@ describe('ShiVi System 41: Agent Control Plane Domain', () => {
   };
 
   it('should audit fleet health across active and quarantined agents', () => {
+    const ev = { evidenceId: 'ev-cp-ag-1', actorId: 'test-reviewer', agentVersion: 'v1' };
     const ag1 = AgentLifecycleManager.registerAgent('ag-1', 'v1', 'tenant-cp', 'A1', 'Desc', [], 'T0');
     AgentLifecycleManager.transitionState('tenant-cp', 'ag-1', 'v1', 'EVALUATING');
-    AgentLifecycleManager.transitionState('tenant-cp', 'ag-1', 'v1', 'SECURITY_REVIEW');
-    AgentLifecycleManager.transitionState('tenant-cp', 'ag-1', 'v1', 'STAGING');
-    AgentLifecycleManager.transitionState('tenant-cp', 'ag-1', 'v1', 'CANARY');
+    AgentLifecycleManager.transitionState('tenant-cp', 'ag-1', 'v1', 'SECURITY_REVIEW', ev);
+    AgentLifecycleManager.transitionState('tenant-cp', 'ag-1', 'v1', 'STAGING', ev);
+    AgentLifecycleManager.transitionState('tenant-cp', 'ag-1', 'v1', 'CANARY', ev);
 
     const ag2 = AgentLifecycleManager.registerAgent('ag-2', 'v1', 'tenant-cp', 'A2', 'Desc', [], 'T0');
     AgentLifecycleManager.transitionState('tenant-cp', 'ag-2', 'v1', 'QUARANTINED', 'Attack detected');
